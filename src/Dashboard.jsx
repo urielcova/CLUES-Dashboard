@@ -147,6 +147,17 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
     [data, setE, setM, setI, setN, calidadesSel, q]
   );
   useEffect(() => setVisibles(PAGE), [filtrados]);
+  // Filtros activos como etiquetas (cada una se quita con ×) y «Más filtros» plegable
+  const [masFiltros, setMasFiltros] = useState(false);
+  useEffect(() => { if (selInst.length + selNiv.length + selCal.length > 0) setMasFiltros(true); }, [selInst.length, selNiv.length, selCal.length]);
+  const chipsFiltros = [
+    ...(texto.trim() ? [{ k: "q", t: `«${texto.trim()}»`, quitar: () => setTexto("") }] : []),
+    ...selEnt.map((e) => ({ k: `e${e}`, t: titleCase(e), quitar: () => setSelEnt((a) => a.filter((x) => x !== e)) })),
+    ...selMun.map((m) => ({ k: `m${m}`, t: titleCase(m.split("||")[1]), quitar: () => setSelMun((a) => a.filter((x) => x !== m)) })),
+    ...selInst.map((i) => ({ k: `i${i}`, t: instInfo(i).sigla, quitar: () => setSelInst((a) => a.filter((x) => x !== i)) })),
+    ...selNiv.map((n) => ({ k: `n${n}`, t: titleCase(n), quitar: () => setSelNiv((a) => a.filter((x) => x !== n)) })),
+    ...selCal.map((c) => ({ k: `c${c}`, t: optCalidad.find((x) => x.value === c)?.label || c, quitar: () => setSelCal((a) => a.filter((x) => x !== c)) })),
+  ];
   const filtrosTexto = [
     selInst.length ? (selInst.length <= 3 ? selInst.map((i) => instInfo(i).sigla).join(", ") : `${selInst.length} instituciones`) : "",
     selNiv.length && selNiv.length < 3 ? selNiv.map((n) => titleCase(n)).join(" y ") : "",
@@ -470,11 +481,29 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                   )}
                 </span>
               </label>
+              {chipsFiltros.length > 0 && (
+                <div className="flex flex-wrap gap-1.5" aria-label="Filtros activos">
+                  {chipsFiltros.map((c) => (
+                    <span key={c.k} className="inline-flex max-w-full items-center gap-1 rounded-full bg-white/15 py-1 pl-2.5 pr-1 text-[11.5px] font-semibold text-white">
+                      <span className="truncate">{c.t}</span>
+                      <button type="button" onClick={c.quitar} aria-label={`Quitar filtro ${c.t}`} className="grid h-4 w-4 shrink-0 place-items-center rounded-full hover:bg-white/25"><X style={{ width: 11, height: 11 }} /></button>
+                    </span>
+                  ))}
+                </div>
+              )}
               <MultiSelect label="Entidad" options={optEntidades} selected={selEnt} onChange={setSelEnt} placeholder="Todas las entidades" buscar />
               <MultiSelect label="Municipio" options={optMunicipios} selected={selMun} onChange={setSelMun} placeholder={selEnt.length ? "Todos los municipios" : "Todos (elige entidades para acotar)"} buscar />
-              <MultiSelect label="Institución" options={optInstituciones} selected={selInst} onChange={setSelInst} placeholder="Todas las instituciones" buscar />
-              <MultiSelect label="Nivel de atención" options={optNiveles} selected={selNiv} onChange={setSelNiv} placeholder="Todos los niveles" />
-              <MultiSelect label="Calidad de la ubicación" options={optCalidad} selected={selCal} onChange={setSelCal} placeholder="Todas" />
+              <details open={masFiltros} onToggle={(e) => setMasFiltros(e.currentTarget.open)} className="group rounded-xl bg-white/5 ring-1 ring-white/10">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[12px] font-bold uppercase tracking-[0.08em] text-white/85">
+                  <span>Más filtros{selInst.length + selNiv.length + selCal.length > 0 && <span className="ml-1.5 rounded-full bg-dorado px-1.5 py-0.5 text-[10px] text-white">{selInst.length + selNiv.length + selCal.length}</span>}</span>
+                  <ChevronDown className="transition group-open:rotate-180" style={{ width: 16, height: 16 }} />
+                </summary>
+                <div className="space-y-4 px-3 pb-3.5 pt-1">
+                  <MultiSelect label="Institución" options={optInstituciones} selected={selInst} onChange={setSelInst} placeholder="Todas las instituciones" buscar />
+                  <MultiSelect label="Nivel de atención" options={optNiveles} selected={selNiv} onChange={setSelNiv} placeholder="Todos los niveles" />
+                  <MultiSelect label="Calidad de la ubicación" options={optCalidad} selected={selCal} onChange={setSelCal} placeholder="Todas" />
+                </div>
+              </details>
               <p className="border-t border-white/10 pt-3 text-xs text-white/70">
                 <span className="font-semibold text-dorado">{fmtN(filtrados.length)}</span> de {fmtN(data.length)} establecimientos coinciden.
               </p>
@@ -883,42 +912,39 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
 
       {/* --- Navegación inferior (celular) --- */}
       {!ampliado && !detalle && !panelCatalogo && (
-        <nav className="fixed inset-x-0 bottom-0 z-[1500] border-t border-neutral-200 bg-white/95 backdrop-blur lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Navegación principal">
-          <div className="mx-auto grid max-w-lg grid-cols-6 items-end px-0.5 pt-1.5">
-            {[
-              ["Resumen", Home, () => irA("resumen"), 0, "resumen"],
-              ["Filtros", Filter, () => irA("filtros"), nFiltros, "filtros"],
-              null,
-              ["Mapa", MapIcon, () => irA("mapa"), 0, "mapa"],
-              ["Lista", ListIcon, () => irA("lista"), 0, "lista"],
-              ["Mapear", Presentation, () => irA("exportar"), 0, "exportar"],
-            ].map((it) => {
-              if (it) {
-                const [t, Ic, fn, badge, k] = it;
-                return (
-                  <button key={t} onClick={fn} aria-current={vista === k ? "page" : undefined} className="relative flex min-w-0 flex-col items-center gap-0.5 pb-2 pt-1 text-[10px] font-semibold active:text-guinda min-[360px]:text-[10.5px]" style={{ color: vista === k ? C.guinda : "#737373" }}>
-                    <Ic style={{ width: 22, height: 22 }} />
-                    {t}
-                    {badge > 0 && <span className="absolute right-[22%] top-0 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: C.guinda }}>{badge}</span>}
-                  </button>
-                );
-              }
-              return (
-                <div key="centro" className="flex flex-col items-center pb-2">
-                  <button
-                    onClick={() => { irA("mapa"); buscarCercana(); }}
-                    aria-label="Encontrar la CLUES más cercana"
-                    className="-mt-6 grid h-14 w-14 place-items-center rounded-full text-white shadow-lg ring-4 ring-white active:scale-95"
-                    style={{ background: C.dorado }}
-                  >
-                    {geo.status === "loading" ? <Loader2 className="animate-spin" style={{ width: 24, height: 24 }} /> : <LocateFixed style={{ width: 24, height: 24 }} />}
-                  </button>
-                  <span className="mt-0.5 text-[10.5px] font-semibold text-guinda">Cerca de mí</span>
-                </div>
-              );
-            })}
-          </div>
-        </nav>
+        <>
+          {/* «Cerca de mí»: botón flotante (fuera de la barra, para que las pestañas queden parejas) */}
+          {vista !== "exportar" && vista !== "filtros" && (
+            <button
+              onClick={() => { irA("mapa"); buscarCercana(); }}
+              aria-label="Encontrar la CLUES más cercana"
+              className="fixed right-3 z-[1500] flex items-center gap-2 rounded-full py-3 pl-3.5 pr-4 text-sm font-bold text-white shadow-[0_10px_24px_-8px_rgba(60,20,35,0.6)] ring-4 ring-white/80 active:scale-95 lg:hidden"
+              style={{ background: C.dorado, bottom: "calc(env(safe-area-inset-bottom) + 72px)" }}
+            >
+              {geo.status === "loading" ? <Loader2 className="animate-spin" style={{ width: 20, height: 20 }} /> : <LocateFixed style={{ width: 20, height: 20 }} />}
+              <span className="hidden min-[340px]:inline">Cerca de mí</span>
+            </button>
+          )}
+          <nav className="fixed inset-x-0 bottom-0 z-[1500] border-t border-neutral-200 bg-white/95 backdrop-blur lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Navegación principal">
+            <div className="mx-auto grid max-w-lg grid-cols-5 px-1">
+              {[
+                ["Resumen", Home, "resumen", 0],
+                ["Filtros", Filter, "filtros", nFiltros],
+                ["Mapa", MapIcon, "mapa", 0],
+                ["Lista", ListIcon, "lista", 0],
+                ["Mapear", Presentation, "exportar", 0],
+              ].map(([t, Ic, k, badge]) => (
+                <button key={t} onClick={() => irA(k)} aria-current={vista === k ? "page" : undefined} className="relative flex min-w-0 flex-col items-center gap-0.5 pb-2 pt-2 text-[10.5px] font-semibold" style={{ color: vista === k ? C.guinda : "#737373" }}>
+                  <span className={`absolute inset-x-3 top-0 h-0.5 rounded-full ${vista === k ? "bg-guinda" : "bg-transparent"}`} />
+                  <span className="relative"><Ic style={{ width: 22, height: 22 }} />
+                    {badge > 0 && <span className="absolute -right-2.5 -top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: C.guinda }}>{badge}</span>}
+                  </span>
+                  <span className="max-w-full truncate">{t}</span>
+                </button>
+              ))}
+            </div>
+          </nav>
+        </>
       )}
     </div>
   );

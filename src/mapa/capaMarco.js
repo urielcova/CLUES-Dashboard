@@ -1,6 +1,8 @@
 /* Mapa base INEGI: Marco Geoestadístico Integrado 2025 dibujado en canvas.
    z ≥ 8  localidades amanzanadas (polígonos) y nombres de localidades
-   z ≥ 13 manzanas, calles, agua y carreteras locales de las entidades visibles (datos por entidad)
+   z ≥ 9  carreteras, caminos y agua de las entidades visibles (datos por entidad)
+   z ≥ 11 vialidades principales; z ≥ 13 todas las calles; z ≥ 14 manzanas
+   El grosor de cada vialidad depende de su tipo (autopista → andador).
    Se usa cuando se elige «INEGI (Marco Geoestadístico)» o cuando no cargan las teselas externas. */
 import { marcoEntidad, marcoLocalidades } from "../datos";
 
@@ -18,6 +20,16 @@ function indexar(lista, campo) {
     return { ...f, partes, bb: [a, b, c, d] };
   });
 }
+/* Jerarquía de vialidades (TIPOVIAL del Marco Geoestadístico): [ancho base px, relleno, borde, zoom mínimo, punteada] */
+const JERARQUIA = [
+  [/^(Autopista|Carretera)$/, 7, "#f4b66a", "#c4833c", 11],
+  [/^(Periférico|Viaducto|Eje Vial|Libramiento|Circunvalación)$/, 6, "#fbe08f", "#c9a95c", 11],
+  [/^(Boulevard|Calzada|Avenida)$/, 5, "#fdeebf", "#cdb98a", 11],
+  [/^(Calle|Prolongación|Ampliación|Circuito|Continuación|Diagonal|Cerrada|Privada|Retorno|Callejón|Pasaje)$/, 3, "#ffffff", "#d3c9bb", 13],
+  [/^(Andador|Peatonal)$/, 1.4, "#ffffff", null, 15, true],
+];
+const nivelVia = (t) => { for (let i = 0; i < JERARQUIA.length; i++) if (JERARQUIA[i][0].test(t)) return i; return 3; };
+const escalaVia = (z) => (z >= 18 ? 2.6 : z >= 17 ? 2 : z >= 16 ? 1.5 : z >= 15 ? 1.15 : z >= 14 ? 0.85 : z >= 13 ? 0.65 : z >= 12 ? 0.5 : 0.4);
 const PRINC = /^(Avenida|Boulevard|Calzada|Carretera|Periférico|Viaducto|Eje Vial|Circunvalación|Libramiento|Autopista)$/;
 
 export function crearCapaMarco(L, entidadesVisibles) {
@@ -52,16 +64,17 @@ export function crearCapaMarco(L, entidadesVisibles) {
         this._pidiendo.add("loc");
         marcoLocalidades().then((l) => { this._loc = indexar(l, "anillos"); this._redraw(); }).catch(() => this._pidiendo.delete("loc"));
       }
-      if (z >= 13)
-        for (const e of entidadesVisibles(this._map.getBounds()).slice(0, 3))
-          for (const capa of ["manzanas", "calles", "servicios"]) {
+      if (z >= 9)
+        for (const e of entidadesVisibles(this._map.getBounds()).slice(0, z >= 12 ? 3 : 4))
+          for (const capa of ["servicios", ...(z >= 11 ? ["calles"] : []), ...(z >= 14 ? ["manzanas"] : [])]) {
             const k = `${e}|${capa}`;
             if (this._ent.has(k) || this._pidiendo.has(k)) continue;
             this._pidiendo.add(k);
             marcoEntidad(e, capa).then((d) => {
               const v = capa === "servicios"
                 ? { lineas: indexar(d.lineas, "lineas"), agua: indexar(d.agua, "anillos") }
-                : indexar(d, capa === "manzanas" ? "anillos" : "lineas");
+                : capa === "calles" ? indexar(d, "lineas").map((c) => ({ ...c, nivel: nivelVia(c.tipo) }))
+                : indexar(d, "anillos");
               this._ent.set(k, v);
               this._redraw();
             }).catch(() => this._pidiendo.delete(k));
@@ -113,35 +126,55 @@ export function crearCapaMarco(L, entidadesVisibles) {
         capa(this._loc, (l) => !l.urbana, true); ctx.fillStyle = "#ece4d6"; ctx.fill();
         capa(this._loc, (l) => l.urbana, true); ctx.fillStyle = "#e3d8c7"; ctx.fill();
       }
-      if (z >= 13) {
-        // 2) Agua
-        for (const s of det("servicios")) {
-          capa(s.agua, null, true); ctx.fillStyle = "#b9d7e6"; ctx.fill();
-          capa(s.lineas, (l) => l.clase === "Corriente de Agua" || l.clase === "Canal", false);
-          ctx.strokeStyle = "#8fbcd9"; ctx.lineWidth = z >= 15 ? 2 : 1.2; ctx.lineCap = "round"; ctx.stroke();
+      // 2) Agua (z ≥ 9: cuerpos y corrientes del Marco)
+      if (z >= 9)
+        for (const sv of det("servicios")) {
+          capa(sv.agua, null, true); ctx.fillStyle = "#b9d7e6"; ctx.fill();
+          if (z >= 11) {
+            capa(sv.lineas, (l) => l.clase === "Corriente de Agua" || l.clase === "Canal", false);
+            ctx.strokeStyle = "#8fbcd9"; ctx.lineWidth = z >= 15 ? 2 : 1.1; ctx.lineCap = "round"; ctx.stroke();
+          }
         }
-        // 3) Manzanas
+      // 3) Manzanas (z ≥ 14)
+      if (z >= 14)
         for (const m of det("manzanas")) {
           capa(m, null, true); ctx.fillStyle = "#d9cfbf"; ctx.fill();
           if (z >= 16) { ctx.strokeStyle = "#cbbfad"; ctx.lineWidth = 0.6; ctx.stroke(); }
         }
-        // 4) Calles: secundarias blancas, principales amarillas con borde
-        const anchoS = z >= 17 ? 5 : z >= 16 ? 3.2 : z >= 15 ? 2 : 1;
-        for (const c of det("calles")) {
-          capa(c, (x) => !PRINC.test(x.tipo), false);
-          ctx.strokeStyle = "#ffffff"; ctx.lineWidth = anchoS; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke();
+      // 4) Caminos y vías férreas (z ≥ 11), carreteras del Marco (z ≥ 9)
+      const ev = escalaVia(z);
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      for (const sv of det("servicios")) {
+        if (z >= 11) {
+          capa(sv.lineas, (l) => l.clase === "Camino", false);
+          ctx.setLineDash([4, 3]); ctx.strokeStyle = "#a08466"; ctx.lineWidth = Math.max(1, 1.6 * ev); ctx.stroke(); ctx.setLineDash([]);
+          capa(sv.lineas, (l) => l.clase === "Vía Férrea", false);
+          ctx.setLineDash([6, 4]); ctx.strokeStyle = "#57534e"; ctx.lineWidth = Math.max(1, 1.4 * ev); ctx.stroke(); ctx.setLineDash([]);
         }
-        for (const c of det("calles")) {
-          capa(c, (x) => PRINC.test(x.tipo), false);
-          ctx.strokeStyle = "#c9b48a"; ctx.lineWidth = anchoS * 1.8 + 1.5; ctx.stroke();
-          ctx.strokeStyle = "#fbe3a4"; ctx.lineWidth = anchoS * 1.8; ctx.stroke();
+        if (z < 12) continue; // a escala regional son tramos sueltos (el Marco solo trae los cercanos a localidades)
+        capa(sv.lineas, (l) => l.clase === "Carretera", false);
+        ctx.strokeStyle = "#c4833c"; ctx.lineWidth = Math.max(1.6, 7 * ev) + 1.5; ctx.stroke();
+        ctx.strokeStyle = "#f4b66a"; ctx.lineWidth = Math.max(1.2, 7 * ev); ctx.stroke();
+      }
+      // 5) Vialidades por jerarquía: primero bordes, luego rellenos; de menor a mayor
+      const calles = det("calles");
+      if (calles.length) {
+        const niveles = JERARQUIA.map((j, n) => n).filter((n) => z >= JERARQUIA[n][4]).reverse();
+        for (const n of niveles) {
+          const [, ancho, , borde] = JERARQUIA[n];
+          if (!borde || z < 14) continue;
+          ctx.beginPath();
+          for (const c of calles) for (const f of c) if (f.nivel === n && ve(f.bb)) trazar(f.partes, false);
+          ctx.strokeStyle = borde; ctx.lineWidth = ancho * ev + 1.6; ctx.stroke();
         }
-        // 5) Carreteras y caminos locales
-        for (const s of det("servicios")) {
-          capa(s.lineas, (l) => l.clase === "Carretera", false);
-          ctx.strokeStyle = "#e59a4d"; ctx.lineWidth = z >= 15 ? 3.5 : 2.2; ctx.stroke();
-          capa(s.lineas, (l) => l.clase === "Camino", false);
-          ctx.setLineDash([4, 3]); ctx.strokeStyle = "#a08466"; ctx.lineWidth = 1.2; ctx.stroke(); ctx.setLineDash([]);
+        for (const n of niveles) {
+          const [, ancho, relleno, , , punteada] = JERARQUIA[n];
+          ctx.beginPath();
+          for (const c of calles) for (const f of c) if (f.nivel === n && ve(f.bb)) trazar(f.partes, false);
+          if (punteada) ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = z < 14 && relleno === "#ffffff" ? "#f8f4ee" : relleno;
+          ctx.lineWidth = Math.max(z < 13 ? 1.2 : 0.8, ancho * ev); ctx.stroke();
+          ctx.setLineDash([]);
         }
       }
       // 6) Nombres (sin encimarse): vialidades principales a z ≥ 15, localidades a z 8–14

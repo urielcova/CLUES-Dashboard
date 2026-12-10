@@ -32,7 +32,10 @@ const DEF = {
   colorSel: C.dorado,
   tamSel: 1,
   etiquetas: { entidades: false, municipios: false, jurisdicciones: false },
-  elementos: { leyenda: true, inset: true, notas: true, norte: true, escala: true, marco: true },
+  elementos: { leyenda: true, inset: true, notas: true, norte: true, escala: true, marco: true, recuadro: false },
+  contorno: { modo: "fusionado", grosor: 2.2, color: "#1f2937" },
+  margen: 2,
+  margenLienzo: 2.4,
   fuenteTitulos: "montserrat",
   fuenteTexto: "montserrat",
   escalaTexto: 1,
@@ -52,7 +55,7 @@ const DEF = {
   textosLeyenda: {},
   colorFondo: "#ffffff",
 };
-const ANIDADOS = ["puntos", "etiquetas", "elementos", "ref", "contornoJur", "cobertura", "calor", "logo", "det"];
+const ANIDADOS = ["puntos", "etiquetas", "elementos", "ref", "contornoJur", "cobertura", "calor", "logo", "det", "contorno"];
 
 /* Carga una fuente de Google Fonts (una sola vez) y espera a que esté lista para el canvas */
 const fuentesPedidas = new Set();
@@ -69,7 +72,7 @@ function cargarFuente(f) {
   // la hoja de estilos tarda un momento en registrar las @font-face
   return new Promise((ok) => setTimeout(ok, 150)).then(esperar).then(() => new Promise((ok) => setTimeout(ok, 300))).then(esperar).catch(() => {});
 }
-const CLAVE_LS = "clues-exportar-v6";
+const CLAVE_LS = "clues-exportar-v7";
 const leerLS = () => {
   try {
     const v = JSON.parse(localStorage.getItem(CLAVE_LS) || "{}");
@@ -270,7 +273,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
     () => (geo ? { ...geo, unidades: filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet } : null),
     [geo, filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet]
   );
-  const claves = [o.encuadre, o.municipios, o.medida, o.metodo, o.clases, o.paleta, o.paletaCat, o.soloSeleccion, o.invertir, o.paletaPersonal, o.contornoJur.ver, o.det.salud, o.det.radio];
+  const claves = [o.encuadre, o.municipios, o.medida, o.metodo, o.clases, o.paleta, o.paletaCat, o.soloSeleccion, o.invertir, o.paletaPersonal, o.contornoJur.ver, o.det.salud, o.det.radio, o.contorno.modo];
   const prep = useMemo(() => (g ? preparar(g, opc) : null), [g, ...claves]); // eslint-disable-line react-hooks/exhaustive-deps
   const formato = FORMATOS.find((f) => f.id === o.formato) || FORMATOS[0];
 
@@ -835,9 +838,27 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
             </Seccion>
             <Seccion id="elementos" titulo="Elementos, encuadre y fondo" {...abre("elementos")}>
           <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-            {[["leyenda", "Leyenda"], ["inset", "Mapa de ubicación"], ["notas", "Notas y fuente"], ["norte", "Norte"], ["escala", "Escala"], ["marco", "Marco"]].map(([k, t]) => (
+            {[["leyenda", "Leyenda"], ["inset", "Mapa de ubicación"], ["notas", "Notas y fuente"], ["norte", "Norte"], ["escala", "Escala"], ["marco", "Marco"], ["recuadro", "Recuadro en ubicación"]].map(([k, t]) => (
               <Interruptor key={k} checked={o.elementos[k]} onChange={(v) => cambiaEn("elementos", k, v)}>{t}</Interruptor>
             ))}
+          </div>
+          <div className="border-t border-neutral-100 pt-3">
+            <Etq>Contorno del área de estudio</Etq>
+            <Opciones value={o.contorno.modo} onChange={(v) => cambiaEn("contorno", "modo", v)} opciones={[["fusionado", "Fusionado"], ["municipios", "Por municipio"], ["no", "Sin contorno"]]} />
+            {o.contorno.modo !== "no" && (
+              <div className="mt-2 space-y-2">
+                <Deslizador label="Grosor" value={o.contorno.grosor} min={0.5} max={8} step={0.25} onChange={(v) => cambiaEn("contorno", "grosor", v)} />
+                <div className="flex items-center justify-between gap-3 text-sm text-neutral-700"><span>Color</span>
+                  <span className="flex items-center gap-1.5">{["#1f2937", "#6b7280", C.guindaDark, C.dorado, "#ffffff"].map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => cambiaEn("contorno", "color", c)} className={`h-6 w-6 rounded-full ring-2 ${o.contorno.color === c ? "ring-guinda" : "ring-transparent"}`} style={{ background: c, boxShadow: "inset 0 0 0 2px #fff, 0 0 0 1px #d4d4d4" }} />)}</span>
+                </div>
+              </div>
+            )}
+            <p className="mt-1 text-[11px] leading-snug text-neutral-500">«Fusionado» dibuja solo el borde exterior del área (sin las divisiones internas).</p>
+          </div>
+          <div className="space-y-2 border-t border-neutral-100 pt-3">
+            <Etq>Márgenes</Etq>
+            <Deslizador label="Alrededor del área (dentro del mapa)" value={o.margen} min={0} max={25} step={1} onChange={(v) => cambia("margen", v)} fmt={(v) => `${v}%`} />
+            <Deslizador label="Del lienzo (bordes de la imagen)" value={o.margenLienzo} min={0} max={8} step={0.2} onChange={(v) => cambia("margenLienzo", v)} fmt={(v) => (v === 0 ? "sin margen" : v.toFixed(1))} />
           </div>
           <div><Etq>Encuadre</Etq><Opciones value={o.encuadre} onChange={(v) => cambia("encuadre", v)} opciones={[["estudio", "Área filtrada"], ["puntos", "Ajustar a los puntos"]]} /></div>
           <div><Etq>Fondo del lienzo</Etq><Opciones value={o.colorFondo} onChange={(v) => cambia("colorFondo", v)} opciones={[["#ffffff", "Blanco"], ["#faf7f2", "Crema"], ["#f3f4f6", "Gris claro"]]} /></div>
