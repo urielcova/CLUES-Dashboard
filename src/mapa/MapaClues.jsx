@@ -79,8 +79,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     //      bloquea las imágenes externas, debajo queda el fondo INEGI.
     const attrOSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
     const optT = { updateWhenIdle: coarse, keepBuffer: coarse ? 1 : 2, maxZoom: 19 };
-    const calles = L.tileLayer(OSM_TILES, { ...optT, attribution: attrOSM }); // CARTO ahora exige API key; se usa OpenStreetMap
-    const osm = L.tileLayer(OSM_TILES, { ...optT, attribution: attrOSM });
+    const calles = L.tileLayer(OSM_TILES, { ...optT, attribution: attrOSM }); // «Calles» = OpenStreetMap (CARTO exige API key)
     const satImg = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { ...optT, attribution: "Imágenes &copy; Esri, Maxar, Earthstar Geographics" });
     const satRef = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", optT);
     const satelite = L.layerGroup([satImg, satRef]);
@@ -105,10 +104,10 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
       clearTimeout(tDet);
       tDet = setTimeout(() => { if (!cargadas) onTilesStatus(false, navigator.onLine === false ? "offline" : "red"); }, 7000);
     };
-    [calles, osm, satImg, gCalles, gSat].forEach((t) => t.on("tileload", () => { if (!cargadas++) onTilesStatus(true); }));
+    [calles, satImg, gCalles, gSat].forEach((t) => t.on("tileload", () => { if (!cargadas++) onTilesStatus(true); }));
     calles.addTo(map);
     vigilar();
-    L.control.layers({ "Calles": calles, "Satélite": satelite, "OpenStreetMap": osm, "Google Calles": gCalles, "Google Satélite": gSat, "INEGI (Marco Geoestadístico)": soloInegi }, null, { position: "topright", collapsed: true }).addTo(map);
+    L.control.layers({ "Calles (OpenStreetMap)": calles, "Satélite (Esri)": satelite, "Google Calles": gCalles, "Google Satélite": gSat, "INEGI (Marco Geoestadístico)": soloInegi }, null, { position: "topright", collapsed: true }).addTo(map);
     map.on("baselayerchange", (e) => { if (e.layer === soloInegi) { clearTimeout(tDet); onTilesStatus(false, "manual"); } else vigilar(); });
     L.control.scale({ imperial: false, position: "bottomleft", maxWidth: 110 }).addTo(map);
 

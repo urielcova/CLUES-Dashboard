@@ -165,6 +165,25 @@ export function preparar(g, o) {
     segJur = [...borde.values()];
   }
 
+  // Borde exterior del área (para el contorno fusionado): segmentos que no comparten dos polígonos
+  let bordeArea = null;
+  if (!nacional && (o.contorno?.modo ?? "fusionado") === "fusionado") {
+    const cuenta = new Map();
+    const base = munsEstudio; // comparten vértices exactos (también los detallados), así que las divisiones internas se cancelan
+    for (const f of base)
+      for (const p of f.geometry.coordinates)
+        for (const r of p)
+          for (let i = 0; i < r.length; i++) {
+            const a = r[i], b = r[(i + 1) % r.length];
+            if (a[0] === b[0] && a[1] === b[1]) continue;
+            const ka = `${a[0]},${a[1]}`, kb = `${b[0]},${b[1]}`;
+            const k = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+            const c = cuenta.get(k);
+            if (c) c[0]++; else cuenta.set(k, [1, a, b]);
+          }
+    bordeArea = [...cuenta.values()].filter((c) => c[0] === 1).map((c) => [c[1], c[2]]);
+  }
+
   // Servicios de salud del Marco Geoestadístico: ¿hay una unidad CLUES a ≤ radio metros?
   let saludComp = null;
   if (o.det?.salud && o.det.salud !== "no" && g.marco?.det) {
@@ -194,7 +213,7 @@ export function preparar(g, o) {
       }
   }
 
-  return { munsEstudio, entEstudio, nacional, puntos, bbox, relleno, leyendaMun, tituloMun, jurs, conteo, setEnt, setMun, segJur, saludComp };
+  return { munsEstudio, entEstudio, nacional, puntos, bbox, relleno, leyendaMun, tituloMun, jurs, conteo, setEnt, setMun, segJur, saludComp, bordeArea };
 }
 
 /* ---------------- Utilidades de dibujo ---------------- */
@@ -257,7 +276,7 @@ export function componer(ctx, W, H, g, o, prep) {
   ESC_T = o.escalaTexto || 1;
   COLOR_T = o.colorTitulo || "#111827";
   const u = Math.min(W, H) / 100; // unidad de diseño
-  const m = 2.4 * u;
+  const m = (o.margenLienzo ?? 2.4) * u; // margen del lienzo
   const horizontal = W / H >= 1.15;
   ctx.save();
   ctx.fillStyle = o.colorFondo || "#ffffff";
@@ -327,7 +346,8 @@ export function componer(ctx, W, H, g, o, prep) {
 
 function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   const bbox = aplicarVista(prep.bbox, o.vista);
-  const pr = proyector(bbox, { x: R.x + R.w * 0.02, y: R.y + R.h * 0.02, w: R.w * 0.96, h: R.h * 0.96 });
+  const mg = Math.min(0.4, Math.max(0, (o.margen ?? 2) / 100)); // margen alrededor del área dentro del marco
+  const pr = proyector(bbox, { x: R.x + R.w * mg, y: R.y + R.h * mg, w: R.w * (1 - 2 * mg), h: R.h * (1 - 2 * mg) });
   ctx.save();
   ctx.beginPath();
   ctx.rect(R.x, R.y, R.w, R.h);
@@ -469,11 +489,19 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
     ctx.strokeStyle = "rgba(255,255,255,0.9)";
     ctx.lineWidth = 0.35 * u;
     ctx.stroke();
-    const contorno = prep.setMun.size ? prep.munsEstudio : prep.entEstudio;
-    trazarFeatures(ctx, contorno, pr);
-    ctx.strokeStyle = "#1f2937";
-    ctx.lineWidth = 0.22 * u;
-    ctx.stroke();
+    // Contorno del área de estudio: fusionado (solo el borde exterior), por municipio o ninguno
+    const co = o.contorno || {};
+    if (co.modo !== "no") {
+      ctx.strokeStyle = co.color || "#1f2937";
+      ctx.lineWidth = (co.grosor ?? 2.2) * 0.1 * u;
+      ctx.lineJoin = "round"; ctx.lineCap = "round";
+      if (co.modo === "municipios") { trazarFeatures(ctx, prep.munsEstudio, pr); ctx.stroke(); }
+      else if (prep.bordeArea) {
+        ctx.beginPath();
+        for (const [a, b] of prep.bordeArea) { const p = pr(a[0], a[1]), q = pr(b[0], b[1]); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); }
+        ctx.stroke();
+      }
+    }
   } else {
     trazarFeatures(ctx, g.entFC.features, pr);
     ctx.strokeStyle = o.municipios === "ninguno" ? "#b9ab9b" : "#4b5563";
@@ -780,7 +808,7 @@ function dibujarInset(ctx, R, u, g, o, prep) {
   }
   const [a, b, c, d] = aplicarVista(prep.bbox, o.vista);
   const [x0, y0] = pr(a, d), [x1, y1] = pr(c, b);
-  if (o.encuadre === "puntos" || prep.nacional === false || o.vista) {
+  if (o.elementos.recuadro && (o.encuadre === "puntos" || prep.nacional === false || o.vista)) {
     ctx.strokeStyle = "#111827"; ctx.lineWidth = 0.14 * u;
     ctx.strokeRect(x0, y0, Math.max(x1 - x0, 2), Math.max(y1 - y0, 2));
   }
