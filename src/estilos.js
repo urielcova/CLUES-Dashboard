@@ -42,6 +42,8 @@ export const CUSTOM_CSS = `
 @keyframes cluesFadeIn{from{opacity:0}to{opacity:1}}
 @keyframes cluesUp{from{transform:translateY(24px);opacity:.4}to{transform:none;opacity:1}}
 .clues-root select,.clues-root input{font-size:16px}
+/* Pantallas muy angostas (celulares plegables cerrados, 280–359 px): todo un poco más compacto */
+@media (max-width:359px){html{font-size:14.5px}.clues-root select,.clues-root input{font-size:16px}}
 @media (min-width:640px){.clues-root select,.clues-root input{font-size:14px}}
 `;
 export const EMBEDDED_CSS = TAILWIND_CSS + CUSTOM_CSS;

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, entidadesGeo, municipiosGeo } from "../datos";
 import { C, OSM_TILES, instInfo } from "../instituciones";
 import { ZOOM_SIN_GRUPOS, crearCapaPuntos } from "./capaPuntos";
+import { crearCapaMarco } from "./capaMarco";
 import { ICO_EXPAND, ICO_GMAPS, ICO_LOCATE, makePin, popupHtml, popupOpts } from "./leaflet";
 import { esc, fmtN, fold, titleCase } from "../util";
 
@@ -39,13 +40,19 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     entidadesGeo().then((fc) => {
       L.geoJSON(fc, { pane: "fondo", renderer: fondoCanvas, interactive: false, style: { color: "#bfae9f", weight: 1.2, opacity: 1, fillColor: "#f5f1ea", fillOpacity: 1 } }).addTo(base);
       setEntFC(fc);
+      // cajas de cada entidad (para saber qué detalle por entidad cargar en el mapa base INEGI)
+      lyr.current.cajasEnt = fc.features.map((f, i) => {
+        let a = 180, b = 90, c = -180, d = -90;
+        for (const p of f.geometry.coordinates) for (const r of p) for (const [x, y] of r) { if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y; }
+        return [i + 1, a, b, c, d];
+      });
     });
     // Referencias para orientarse sin mapa de calles (se construyen solo si hacen falta)
     lyr.current.cargarReferencia = null;
       // Referencias para orientarse sin mapa de calles: manchas urbanas, agua y carreteras (Natural Earth)
     lyr.current.cargarReferencia = () => capaReferencia().then((R) => {
         const opt = { pane: "fondo", renderer: fondoCanvas, interactive: false };
-        L.geoJSON(R.urbano, { ...opt, style: { stroke: false, fillColor: "#e6dccd", fillOpacity: 1 } }).addTo(base);
+        // las manchas urbanas vienen ahora del Marco Geoestadístico (capaMarco); de Natural Earth solo agua y carreteras
         L.geoJSON(R.lagos, { ...opt, style: { color: "#9cc3d8", weight: 0.8, fillColor: "#b9d7e6", fillOpacity: 1 } }).addTo(base);
         L.geoJSON(R.rios, { ...opt, style: { color: "#9cc3d8", weight: 1.2 } }).addTo(base);
         const carreteras = [2, 1, 0].map((t) =>
@@ -101,7 +108,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     [calles, osm, satImg, gCalles, gSat].forEach((t) => t.on("tileload", () => { if (!cargadas++) onTilesStatus(true); }));
     calles.addTo(map);
     vigilar();
-    L.control.layers({ "Calles": calles, "Satélite": satelite, "OpenStreetMap": osm, "Google Calles": gCalles, "Google Satélite": gSat, "Solo límites INEGI": soloInegi }, null, { position: "topright", collapsed: true }).addTo(map);
+    L.control.layers({ "Calles": calles, "Satélite": satelite, "OpenStreetMap": osm, "Google Calles": gCalles, "Google Satélite": gSat, "INEGI (Marco Geoestadístico)": soloInegi }, null, { position: "topright", collapsed: true }).addTo(map);
     map.on("baselayerchange", (e) => { if (e.layer === soloInegi) { clearTimeout(tDet); onTilesStatus(false, "manual"); } else vigilar(); });
     L.control.scale({ imperial: false, position: "bottomleft", maxWidth: 110 }).addTo(map);
 
@@ -194,6 +201,22 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [L]);
 
+  // Mapa base INEGI (Marco Geoestadístico): localidades, manzanas, calles y agua, cuando no hay teselas externas
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!L || !map) return;
+    if (tilesOk === false) {
+      if (!lyr.current.marco) {
+        const Capa = crearCapaMarco(L, (b) => (lyr.current.cajasEnt || [])
+          .filter(([, a, s, c, n]) => c >= b.getWest() && a <= b.getEast() && n >= b.getSouth() && s <= b.getNorth())
+          .map(([e, a, s, c, n]) => [e, (Math.min(c, b.getEast()) - Math.max(a, b.getWest())) * (Math.min(n, b.getNorth()) - Math.max(s, b.getSouth()))])
+          .sort((x, y) => y[1] - x[1]).map(([e]) => e));
+        lyr.current.marco = new Capa();
+      }
+      if (!map.hasLayer(lyr.current.marco)) lyr.current.marco.addTo(map);
+    } else if (lyr.current.marco && map.hasLayer(lyr.current.marco)) map.removeLayer(lyr.current.marco);
+  }, [L, tilesOk]);
+
   // Municipios INEGI: se cargan al elegir una entidad o al acercarse (zoom ≥ 8)
   const verMunicipios = setEntF.size > 0 || setMunF.size > 0 || zoom >= 8;
   const [localidades, setLocalidades] = useState(null);
@@ -214,7 +237,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
       L.marker([lat, lng], { pane: "etiquetas", interactive: false, keyboard: false, icon: L.divIcon({ className: "", html: `<span class="${cls}">${esc(txt)}</span>`, iconSize: [0, 0] }) }).addTo(etiquetas);
     if (zoom < 7) {
       ENT_CENTROS.forEach(([la, lo], i) => lbl(la, lo, titleCase(ENT_NOMBRES[i]), "clues-lbl clues-lbl-ent"));
-    } else if (localidades) {
+    } else if (localidades && zoom < 8) { // desde zoom 8 los nombres los dibuja el mapa base INEGI (capaMarco)
       // Localidades (centro de sus unidades CLUES verificadas), por importancia y sin encimarse
       const minUnidades = zoom < 8 ? 25 : zoom < 9 ? 8 : zoom < 10 ? 3 : zoom < 11 ? 2 : 1;
       const b = map.getBounds();
