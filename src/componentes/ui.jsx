@@ -126,13 +126,13 @@ export function UnidadCard({ u, activa, distancia, onClick }) {
   return (
     <button
       onClick={onClick}
-      className={`group flex w-full items-start gap-3 rounded-xl border bg-white p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md sm:p-3.5 ${
+      className={`group flex w-full min-w-0 items-start gap-2.5 rounded-xl border bg-white p-3 text-left min-[360px]:gap-3 transition hover:-translate-y-0.5 hover:shadow-md sm:p-3.5 ${
         activa ? "border-dorado ring-2 ring-dorado/40" : "border-neutral-200/80"
       }`}
     >
       <InstBadge nombre={u["NOMBRE DE LA INSTITUCION"]} size={46} activa={activa} />
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
+        <span className="flex flex-wrap items-center gap-1.5">
           <span className="rounded bg-dorado/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-guindaDark">{u.CLUES}</span>
           <InstChip nombre={u["NOMBRE DE LA INSTITUCION"]} />
           {distancia != null && <span className="ml-auto shrink-0 text-xs font-semibold tabular-nums text-guinda">{fmtKm(distancia)}</span>}

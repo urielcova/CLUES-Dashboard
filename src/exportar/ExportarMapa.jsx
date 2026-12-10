@@ -1,7 +1,7 @@
 /* Pestaña «Exportar mapa»: compone un mapa listo para diapositivas con los filtros activos
    y lo descarga como PNG (alta resolución) o SVG (vector editable). */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Copy, Download, ImageDown, Loader2, Plus, Search, Star, Trash2, X, ArrowUp, Minus, Maximize, Move, Images, Upload } from "lucide-react";
+import { ChevronDown, Copy, Download, ImageDown, Loader2, Plus, Search, Star, Trash2, X, ArrowUp, Minus, Maximize, Move, Images, Upload, Layers, Palette, Activity, MapPinned } from "lucide-react";
 import { C, NIVEL_COLOR } from "../instituciones";
 import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, cargarDetalles, entidadesGeo, marcoAgeb, marcoEntidad, marcoLocalidades, marcoMunDetalle, marcoRurales, municipiosGeo } from "../datos";
 import { fmtN, fold, guardarArchivo, titleCase } from "../util";
@@ -81,10 +81,11 @@ const leerLS = () => {
 const CLAVE_LOGO = "clues-exportar-logo";
 const imagenDe = (src) => new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok({ src, img: im, w: im.naturalWidth || 400, h: im.naturalHeight || 200 }); im.onerror = ko; im.src = src; });
 
-function Seccion({ titulo, abierta = false, children }) {
+const PESTANAS = [["datos", "Datos", MapPinned], ["capas", "Capas", Layers], ["analisis", "Análisis", Activity], ["diseno", "Diseño", Palette], ["exportar", "Exportar", Download]];
+function Seccion({ id, titulo, abierta = false, onToggle, children }) {
   return (
-    <details open={abierta} className="group rounded-2xl border border-neutral-200 bg-white">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-bold text-guindaDark">
+    <details id={id ? `sec-${id}` : undefined} open={abierta} onToggle={(e) => onToggle?.(e.currentTarget.open)} className="group scroll-mt-4 rounded-2xl border border-neutral-200 bg-white">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-bold text-guindaDark">
         {titulo}
         <ChevronDown className="transition group-open:rotate-180" style={{ width: 16, height: 16 }} />
       </summary>
@@ -285,7 +286,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
     ro.observe(el);
     return () => ro.disconnect();
   }, [activa]);
-  const altoMax = typeof window !== "undefined" ? window.innerHeight * 0.78 : 800;
+  const altoMax = typeof window !== "undefined" ? window.innerHeight * (window.innerWidth < 1280 ? 0.55 : 0.78) : 800;
   const esc = Math.min(anchoCaja / formato.w, altoMax / formato.h);
   const cssW = Math.round(formato.w * esc), cssH = Math.round(formato.h * esc);
   useEffect(() => {
@@ -447,68 +448,89 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
     return out;
   }, [g, prep, opc]);
 
+  // --- Organización del panel: pestañas por tema y secciones desplegables ---
+  const [pestana, setPestana] = useState("datos");
+  const [abiertas, setAbiertas] = useState(() => new Set(["municipios", "marco", "cobertura", "textos", "lote"]));
+  const abre = (id) => ({ abierta: abiertas.has(id), onToggle: (v) => setAbiertas((a) => { if (v === a.has(id)) return a; const n = new Set(a); if (v) n.add(id); else n.delete(id); return n; }) });
+  const irA = (tab, sec) => {
+    setPestana(tab);
+    setAbiertas((a) => new Set(a).add(sec));
+    setTimeout(() => document.getElementById(`sec-${sec}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  };
+  const activos = [];
+  const act = (cond, t, tab, sec, quitar) => cond && activos.push({ t, tab, sec, quitar });
+  act(o.municipios === "concentracion", "Concentración por municipio", "datos", "municipios", () => cambia("municipios", "ninguno"));
+  act(o.municipios === "jurisdiccion", "Jurisdicciones", "datos", "municipios", () => cambia("municipios", "ninguno"));
+  act(o.contornoJur.ver, "Contorno de jurisdicciones", "datos", "municipios", () => cambiaEn("contornoJur", "ver", false));
+  act(o.puntos.ver, `Puntos ${o.puntos.color === "nivel" ? "por nivel" : o.puntos.color === "institucion" ? "por institución" : "de un color"}`, "datos", "puntos", () => cambiaEn("puntos", "ver", false));
+  act(seleccion.length > 0, `${seleccion.length} de interés`, "datos", "interes", () => setSelClues([]));
+  act(o.ref.locPoligonos !== "no", "Localidades amanzanadas", "capas", "marco", () => cambiaEn("ref", "locPoligonos", "no"));
+  act(o.ref.rurales, "Localidades rurales", "capas", "marco", () => cambiaEn("ref", "rurales", false));
+  act(o.ref.ageb !== "no", "AGEB", "capas", "marco", () => cambiaEn("ref", "ageb", "no"));
+  act(o.ref.localidades, "Nombres de localidades", "capas", "marco", () => cambiaEn("ref", "localidades", false));
+  act(usaDetalle && o.det.manzanas !== "no", "Manzanas", "capas", "detalle", () => cambiaEn("det", "manzanas", "no"));
+  act(usaDetalle && (o.det.calles !== "no" || o.det.nombresCalles), "Calles", "capas", "detalle", () => setO((p) => ({ ...p, det: { ...p.det, calles: "no", nombresCalles: false } })));
+  act(usaDetalle && (o.det.carreteras || o.det.agua), "Carreteras y agua (INEGI)", "capas", "detalle", () => setO((p) => ({ ...p, det: { ...p.det, carreteras: false, agua: false } })));
+  act(o.ref.carreteras !== "no" || o.ref.agua, "Carreteras y ríos (Natural Earth)", "capas", "ne", () => setO((p) => ({ ...p, ref: { ...p.ref, carreteras: "no", agua: false } })));
+  act(o.cobertura.ver, `Cobertura ${o.cobertura.km} km`, "analisis", "cobertura", () => cambiaEn("cobertura", "ver", false));
+  act(o.calor.ver, "Mapa de calor", "analisis", "calor", () => cambiaEn("calor", "ver", false));
+  act(usaDetalle && o.det.salud !== "no", o.det.salud === "comparar" ? "Salud INEGI vs. CLUES" : "Servicios de salud INEGI", "analisis", "salud", () => cambiaEn("det", "salud", "no"));
+  act(o.posLeyenda !== "panel", "Leyenda dentro del mapa", "diseno", "leyenda", () => cambia("posLeyenda", "panel"));
+  act(!!logo, "Logo", "diseno", "logo", quitarLogo);
+  act(!!vista, "Encuadre manual", "diseno", "elementos", () => setVista(null));
+
   const listo = g && prep;
   const pSec = paletaSec(o.paleta, o.paletaPersonal, o.invertir);
   const [grupoPal, setGrupoPal] = useState(() => (o.paleta === "personal" ? "Personalizada" : PALETAS_SECUENCIALES.find((p) => p.id === o.paleta)?.grupo || "General"));
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[360px_minmax(0,1fr)]">
-      {/* ----- Controles ----- */}
-      <div className="space-y-3 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto xl:pr-1">
-        <Seccion titulo="Formato y textos" abierta>
-          <label className="block"><Etq>Tamaño</Etq>
-            <select value={o.formato} onChange={(e) => cambia("formato", e.target.value)} className={inputCls}>
-              {FORMATOS.map((f) => <option key={f.id} value={f.id}>{f.nombre} ({f.w}×{f.h})</option>)}
-            </select>
-          </label>
-          <label className="block"><Etq>Título</Etq>
-            <input value={opc.titulo} onChange={(e) => cambia("titulo", e.target.value)} className={inputCls} />
-          </label>
-          <label className="block"><Etq>Subtítulo</Etq>
-            <input value={opc.subtitulo} onChange={(e) => cambia("subtitulo", e.target.value)} className={inputCls} />
-          </label>
-          {(o.titulo !== null || o.subtitulo !== null) && (
-            <button type="button" onClick={() => setO((p) => ({ ...p, titulo: null, subtitulo: null }))} className="text-xs font-semibold text-guinda hover:underline">Volver a los textos automáticos</button>
-          )}
-          <label className="block"><Etq>Nota adicional</Etq>
-            <textarea rows={2} value={o.notas} onChange={(e) => cambia("notas", e.target.value)} placeholder="Ej. Elaboración propia con datos de…" className={inputCls} />
-          </label>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-            {[["leyenda", "Leyenda"], ["inset", "Mapa de ubicación"], ["notas", "Notas y fuente"], ["norte", "Norte"], ["escala", "Escala"], ["marco", "Marco"]].map(([k, t]) => (
-              <Interruptor key={k} checked={o.elementos[k]} onChange={(v) => cambiaEn("elementos", k, v)}>{t}</Interruptor>
+    <div className="grid gap-4 xl:grid-cols-[390px_minmax(0,1fr)] xl:gap-5">
+      {/* ----- Controles: lo básico, resumen de lo activo y pestañas por tema ----- */}
+      <div className="order-2 min-w-0 space-y-3 xl:order-1 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto xl:pr-1">
+        <div className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-4">
+          <p className="text-sm font-bold text-guindaDark">Lo básico</p>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+            <label className="block"><Etq>Tamaño</Etq>
+              <select value={o.formato} onChange={(e) => cambia("formato", e.target.value)} className={inputCls}>
+                {FORMATOS.map((f) => <option key={f.id} value={f.id}>{f.nombre} ({f.w}×{f.h})</option>)}
+              </select>
+            </label>
+            <label className="block"><Etq>Título</Etq>
+              <input value={opc.titulo} onChange={(e) => cambia("titulo", e.target.value)} className={inputCls} />
+            </label>
+          </div>
+          <div><Etq>Colorear municipios</Etq><Opciones value={o.municipios} onChange={(v) => cambia("municipios", v)} opciones={[["ninguno", "No"], ["concentracion", "Concentración"], ["jurisdiccion", "Jurisdicciones"]]} /></div>
+          <Interruptor checked={o.puntos.ver} onChange={(v) => cambiaEn("puntos", "ver", v)}>Mostrar las unidades como puntos</Interruptor>
+        </div>
+
+        {activos.length > 0 && (
+          <div className="flex flex-wrap gap-1.5" aria-label="Opciones activas">
+            {activos.map((a) => (
+              <span key={a.t} className="inline-flex items-center gap-1 rounded-full bg-guinda/10 py-1 pl-2.5 pr-1 text-[11.5px] font-semibold text-guindaDark">
+                <button type="button" onClick={() => irA(a.tab, a.sec)} className="hover:underline">{a.t}</button>
+                <button type="button" onClick={a.quitar} aria-label={`Quitar ${a.t}`} className="grid h-4 w-4 place-items-center rounded-full hover:bg-guinda/20"><X style={{ width: 11, height: 11 }} /></button>
+              </span>
             ))}
           </div>
-        </Seccion>
+        )}
 
-        <Seccion titulo="Tipografía">
-          <label className="block"><Etq>Fuente de títulos</Etq>
-            <select value={o.fuenteTitulos} onChange={(e) => cambia("fuenteTitulos", e.target.value)} className={inputCls} style={{ fontFamily: `"${fuentePorId(o.fuenteTitulos).css}"` }}>
-              {FUENTES.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
-            </select>
-          </label>
-          <label className="block"><Etq>Fuente del texto (leyenda, notas, etiquetas)</Etq>
-            <select value={o.fuenteTexto} onChange={(e) => cambia("fuenteTexto", e.target.value)} className={inputCls} style={{ fontFamily: `"${fuentePorId(o.fuenteTexto).css}"` }}>
-              {FUENTES.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
-            </select>
-          </label>
-          <Deslizador label="Tamaño del texto" value={o.escalaTexto} min={0.7} max={1.5} step={0.05} onChange={(v) => cambia("escalaTexto", v)} fmt={(v) => `${Math.round(v * 100)}%`} />
-          <div><Etq>Título</Etq><Opciones value={o.alinearTitulo} onChange={(v) => cambia("alinearTitulo", v)} opciones={[["izquierda", "A la izquierda"], ["centro", "Centrado"]]} /></div>
-          <div><Etq>Grosor del título</Etq><Opciones value={o.pesoTitulo} onChange={(v) => cambia("pesoTitulo", v)} opciones={[[500, "Normal"], [700, "Negrita"], [800, "Extra negrita"]]} /></div>
-          <div className="flex items-center justify-between gap-3 text-sm text-neutral-700">
-            <span>Color de títulos</span>
-            <span className="flex items-center gap-1.5">
-              {["#111827", C.guindaDark, C.guinda, "#10312B", "#1F5E8C"].map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => cambia("colorTitulo", c)} className={`h-6 w-6 rounded-full ring-2 ${o.colorTitulo === c ? "ring-guinda" : "ring-transparent"}`} style={{ background: c, boxShadow: "inset 0 0 0 2px #fff" }} />)}
-              <input type="color" value={o.colorTitulo} onChange={(e) => cambia("colorTitulo", e.target.value)} className="h-6 w-8 cursor-pointer rounded border border-neutral-200" aria-label="Otro color" />
-            </span>
-          </div>
-          <label className="block"><Etq>Encabezado de la leyenda</Etq>
-            <input value={o.tituloLeyenda} onChange={(e) => cambia("tituloLeyenda", e.target.value)} className={inputCls} />
-          </label>
-          <p className="text-[11px] leading-snug text-neutral-500">El PNG incluye la fuente. El SVG solo guarda su nombre: para editarlo, instala la fuente (gratuita en Google Fonts).</p>
-        </Seccion>
+        <div role="tablist" aria-label="Opciones del mapa" className="grid grid-cols-5 gap-1 rounded-2xl bg-white p-1 shadow-[0_4px_16px_-8px_rgba(60,20,35,0.2)]">
+          {PESTANAS.map(([k, t, Ic]) => {
+            const n = activos.filter((a) => a.tab === k).length;
+            return (
+              <button key={k} type="button" role="tab" aria-selected={pestana === k} onClick={() => setPestana(k)}
+                className={`flex min-w-0 flex-col items-center gap-0.5 rounded-xl px-1 py-2 text-[11px] font-bold transition ${pestana === k ? "bg-guinda text-white" : "text-guindaDark hover:bg-guinda/5"}`}>
+                <span className="relative"><Ic style={{ width: 17, height: 17 }} />{n > 0 && <span className={`absolute -right-2.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[9.5px] ${pestana === k ? "bg-white text-guinda" : "bg-guinda text-white"}`}>{n}</span>}</span>
+                <span className="max-w-full truncate">{t}</span>
+              </button>
+            );
+          })}
+        </div>
 
-        <Seccion titulo="Municipios" abierta>
-          <Opciones value={o.municipios} onChange={(v) => cambia("municipios", v)} opciones={[["ninguno", "Sin relleno"], ["concentracion", "Concentración"], ["jurisdiccion", "Jurisdicciones"]]} />
+        {pestana === "datos" && (
+          <>
+            <Seccion id="municipios" titulo="Municipios: clasificación y colores" {...abre("municipios")}>
+          {o.municipios === "ninguno" && <p className="text-xs text-neutral-600">Elige «Concentración» o «Jurisdicciones» en «Lo básico» para colorear los municipios.</p>}
           {o.municipios === "concentracion" && (
             <>
               <div><Etq>Medida</Etq><Opciones value={o.medida} onChange={(v) => cambia("medida", v)} opciones={[["conteo", "Número de unidades"], ["densidad", "Unidades por 1,000 km²"]]} /></div>
@@ -589,10 +611,9 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
             <Interruptor checked={o.etiquetas.municipios} onChange={(v) => cambiaEn("etiquetas", "municipios", v)}>Nombres de municipios {prep && prep.munsEstudio.length > 160 && <span className="text-[11px] text-neutral-400">(solo con ≤160)</span>}</Interruptor>
             <Interruptor checked={o.etiquetas.jurisdicciones} onChange={(v) => cambiaEn("etiquetas", "jurisdicciones", v)}>Nombres de jurisdicciones</Interruptor>
           </div>
-        </Seccion>
-
-        <Seccion titulo="Puntos de las unidades" abierta={o.puntos.ver}>
-          <Interruptor checked={o.puntos.ver} onChange={(v) => cambiaEn("puntos", "ver", v)}>Mostrar unidades</Interruptor>
+            </Seccion>
+            <Seccion id="puntos" titulo="Puntos: tamaño, color y forma" {...abre("puntos")}>
+          {!o.puntos.ver && <p className="text-xs text-neutral-600">Activa «Mostrar las unidades como puntos» en «Lo básico».</p>}
           {o.puntos.ver && (
             <>
               <Deslizador label="Tamaño" value={o.puntos.tam} min={1} max={12} step={0.5} onChange={(v) => cambiaEn("puntos", "tam", v)} />
@@ -610,9 +631,8 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
               <Interruptor checked={o.puntos.contorno} onChange={(v) => cambiaEn("puntos", "contorno", v)}>Contorno blanco</Interruptor>
             </>
           )}
-        </Seccion>
-
-        <Seccion titulo={`Establecimientos de interés${seleccion.length ? ` (${seleccion.length})` : ""}`}>
+            </Seccion>
+            <Seccion id="interes" titulo={`Establecimientos de interés${seleccion.length ? ` (${seleccion.length})` : ""}`} {...abre("interes")}>
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" style={{ width: 15, height: 15 }} />
             <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Busca por CLUES o nombre" className={`${inputCls} pl-9`} />
@@ -656,10 +676,12 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
             </>
           )}
           {!seleccion.length && <p className="text-[11px] leading-snug text-neutral-500"><Star className="mr-1 inline text-dorado" style={{ width: 12, height: 12 }} />Se marcan con número y aparecen en la leyenda.</p>}
-        </Seccion>
-
-        <Seccion titulo="Capas de referencia">
-          <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-guindaDark">Marco Geoestadístico (INEGI)</p>
+            </Seccion>
+          </>
+        )}
+        {pestana === "capas" && (
+          <>
+            <Seccion id="marco" titulo="Marco Geoestadístico (INEGI)" {...abre("marco")}>
           <div><Etq>Localidades amanzanadas (polígonos)</Etq><Opciones value={o.ref.locPoligonos} onChange={(v) => cambiaEn("ref", "locPoligonos", v)} opciones={[["no", "No"], ["urbanas", "Urbanas"], ["todas", "Urbanas y rurales"]]} /></div>
           <Interruptor checked={o.ref.rurales} onChange={(v) => cambiaEn("ref", "rurales", v)}>Localidades rurales (puntos)</Interruptor>
           <div>
@@ -676,14 +698,9 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
           )}
           {cargandoMarco > 0 && <p className="flex items-center gap-1.5 text-xs text-neutral-500"><Loader2 className="animate-spin" style={{ width: 13, height: 13 }} /> Cargando Marco Geoestadístico…</p>}
           <p className="text-[11px] leading-snug text-neutral-500">Marco Geoestadístico Integrado, Encuesta Intercensal 2025. Las localidades principales son las de mayor superficie amanzanada; los nombres no se enciman.</p>
-          <p className="border-t border-neutral-100 pt-3 text-[11px] font-bold uppercase tracking-[0.08em] text-guindaDark">Natural Earth</p>
-          <div><Etq>Carreteras</Etq><Opciones value={o.ref.carreteras} onChange={(v) => cambiaEn("ref", "carreteras", v)} opciones={[["no", "No"], ["principales", "Principales"], ["todas", "Todas"]]} /></div>
-          <Interruptor checked={o.ref.agua} onChange={(v) => cambiaEn("ref", "agua", v)}>Ríos y cuerpos de agua</Interruptor>
-          {necesitaRef && !ref && <p className="flex items-center gap-1.5 text-xs text-neutral-500"><Loader2 className="animate-spin" style={{ width: 13, height: 13 }} /> Cargando capas…</p>}
-          <p className="text-[11px] leading-snug text-neutral-500">El Marco Geoestadístico nacional no incluye carreteras ni ríos; estos vienen de Natural Earth (dominio público).</p>
-        </Seccion>
 
-        <Seccion titulo="Detalle urbano (Marco por entidad)">
+            </Seccion>
+            <Seccion id="detalle" titulo="Detalle urbano: manzanas y calles" {...abre("detalle")}>
           {!usaDetalle ? (
             <p className="text-xs leading-snug text-neutral-600">Elige de 1 a 3 entidades, o municipios, en los filtros para usar manzanas, calles y servicios de salud del Marco Geoestadístico.</p>
           ) : (
@@ -693,8 +710,57 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
               <Interruptor checked={o.det.nombresCalles} onChange={(v) => cambiaEn("det", "nombresCalles", v)}>Nombres de avenidas y bulevares</Interruptor>
               <Interruptor checked={o.det.carreteras} onChange={(v) => cambiaEn("det", "carreteras", v)}>Carreteras, caminos y vías férreas</Interruptor>
               <Interruptor checked={o.det.agua} onChange={(v) => cambiaEn("det", "agua", v)}>Corrientes y cuerpos de agua</Interruptor>
-              <div className="border-t border-neutral-100 pt-3">
-                <Etq>Servicios de salud del Marco Geoestadístico</Etq>
+              {cargandoMarco > 0 && <p className="flex items-center gap-1.5 text-xs text-neutral-500"><Loader2 className="animate-spin" style={{ width: 13, height: 13 }} /> Cargando detalle…</p>}
+              <p className="text-[11px] leading-snug text-neutral-500">Marco Geoestadístico Integrado 2025 por entidad: manzanas, ejes de vialidad y servicios (INEGI). Pensado para mapas municipales o de localidad.</p>
+            </>
+          )}
+            </Seccion>
+            <Seccion id="ne" titulo="Carreteras y ríos (Natural Earth)" {...abre("ne")}>
+          <div><Etq>Carreteras</Etq><Opciones value={o.ref.carreteras} onChange={(v) => cambiaEn("ref", "carreteras", v)} opciones={[["no", "No"], ["principales", "Principales"], ["todas", "Todas"]]} /></div>
+          <Interruptor checked={o.ref.agua} onChange={(v) => cambiaEn("ref", "agua", v)}>Ríos y cuerpos de agua</Interruptor>
+          {necesitaRef && !ref && <p className="flex items-center gap-1.5 text-xs text-neutral-500"><Loader2 className="animate-spin" style={{ width: 13, height: 13 }} /> Cargando capas…</p>}
+          <p className="text-[11px] leading-snug text-neutral-500">El Marco Geoestadístico nacional no incluye carreteras ni ríos; estos vienen de Natural Earth (dominio público).</p>
+            </Seccion>
+          </>
+        )}
+        {pestana === "analisis" && (
+          <>
+            <Seccion id="cobertura" titulo="Áreas de cobertura" {...abre("cobertura")}>
+          <Interruptor checked={o.cobertura.ver} onChange={(v) => cambiaEn("cobertura", "ver", v)}>Áreas de cobertura</Interruptor>
+          {o.cobertura.ver && (
+            <>
+              <Deslizador label="Radio" value={o.cobertura.km} min={1} max={60} step={1} onChange={(v) => cambiaEn("cobertura", "km", v)} fmt={(v) => `${v} km`} />
+              <div><Etq>Alrededor de</Etq><Opciones value={o.cobertura.de} onChange={(v) => cambiaEn("cobertura", "de", v)} opciones={[["todas", "Todas las unidades"], ["nivel23", "2.º y 3.er nivel"], ["seleccion", "Establecimientos de interés"]]} /></div>
+              <Deslizador label="Opacidad" value={o.cobertura.opacidad} min={0.1} max={0.8} step={0.05} onChange={(v) => cambiaEn("cobertura", "opacidad", v)} fmt={(v) => `${Math.round(v * 100)}%`} />
+              <div className="flex items-center justify-between gap-3 text-sm text-neutral-700"><span>Color</span>
+                <span className="flex items-center gap-1.5">{["#0284c7", "#16a34a", C.dorado, C.guinda, "#7c3aed"].map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => cambiaEn("cobertura", "color", c)} className={`h-6 w-6 rounded-full ring-2 ${o.cobertura.color === c ? "ring-guinda" : "ring-transparent"}`} style={{ background: c, boxShadow: "inset 0 0 0 2px #fff" }} />)}</span>
+              </div>
+              <p className="text-[11px] leading-snug text-neutral-500">Distancia en línea recta; lo que queda sin color está a más de {o.cobertura.km} km.</p>
+            </>
+          )}
+
+            </Seccion>
+            <Seccion id="calor" titulo="Mapa de calor" {...abre("calor")}>
+          <div><Interruptor checked={o.calor.ver} onChange={(v) => cambiaEn("calor", "ver", v)}>Mapa de calor (densidad)</Interruptor></div>
+          {o.calor.ver && (
+            <>
+              <Deslizador label="Radio de suavizado" value={o.calor.radioKm} min={2} max={80} step={1} onChange={(v) => cambiaEn("calor", "radioKm", v)} fmt={(v) => `${v} km`} />
+              <Deslizador label="Detalle" value={o.calor.resolucion} min={60} max={300} step={10} onChange={(v) => cambiaEn("calor", "resolucion", v)} />
+              <Deslizador label="Opacidad" value={o.calor.opacidad} min={0.2} max={1} step={0.05} onChange={(v) => cambiaEn("calor", "opacidad", v)} fmt={(v) => `${Math.round(v * 100)}%`} />
+              <label className="block"><Etq>Paleta</Etq>
+                <select value={o.calor.paleta} onChange={(e) => cambiaEn("calor", "paleta", e.target.value)} className={inputCls}>
+                  {GRUPOS_PALETA.filter((x) => x !== "Personalizada").map((gr) => <optgroup key={gr} label={gr}>{PALETAS_SECUENCIALES.filter((p) => p.grupo === gr).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</optgroup>)}
+                </select>
+              </label>
+              <p className="text-[11px] leading-snug text-neutral-500">Consejo: con el mapa de calor, usa «Sin relleno» en municipios y oculta los puntos.</p>
+            </>
+          )}
+            </Seccion>
+            <Seccion id="salud" titulo="Servicios de salud INEGI vs. CLUES" {...abre("salud")}>
+              {!usaDetalle ? <p className="text-xs leading-snug text-neutral-600">Elige de 1 a 3 entidades, o municipios, en los filtros para comparar los servicios de salud del Marco Geoestadístico con las unidades CLUES.</p> : (
+                <>
+              <div>
+                <Etq>Servicios de salud del Marco Geoestadístico (INEGI)</Etq>
                 <Opciones value={o.det.salud} onChange={(v) => cambiaEn("det", "salud", v)} opciones={[["no", "No"], ["todos", "Mostrar"], ["comparar", "Comparar con CLUES"]]} />
                 {o.det.salud === "comparar" && (
                   <div className="mt-2 space-y-2">
@@ -709,42 +775,52 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
                   </div>
                 )}
               </div>
-              {cargandoMarco > 0 && <p className="flex items-center gap-1.5 text-xs text-neutral-500"><Loader2 className="animate-spin" style={{ width: 13, height: 13 }} /> Cargando detalle…</p>}
-              <p className="text-[11px] leading-snug text-neutral-500">Marco Geoestadístico Integrado 2025 por entidad: manzanas, ejes de vialidad y servicios (INEGI). Pensado para mapas municipales o de localidad.</p>
-            </>
-          )}
-        </Seccion>
 
-        <Seccion titulo="Cobertura y mapa de calor">
-          <Interruptor checked={o.cobertura.ver} onChange={(v) => cambiaEn("cobertura", "ver", v)}>Áreas de cobertura</Interruptor>
-          {o.cobertura.ver && (
-            <>
-              <Deslizador label="Radio" value={o.cobertura.km} min={1} max={60} step={1} onChange={(v) => cambiaEn("cobertura", "km", v)} fmt={(v) => `${v} km`} />
-              <div><Etq>Alrededor de</Etq><Opciones value={o.cobertura.de} onChange={(v) => cambiaEn("cobertura", "de", v)} opciones={[["todas", "Todas las unidades"], ["nivel23", "2.º y 3.er nivel"], ["seleccion", "Establecimientos de interés"]]} /></div>
-              <Deslizador label="Opacidad" value={o.cobertura.opacidad} min={0.1} max={0.8} step={0.05} onChange={(v) => cambiaEn("cobertura", "opacidad", v)} fmt={(v) => `${Math.round(v * 100)}%`} />
-              <div className="flex items-center justify-between gap-3 text-sm text-neutral-700"><span>Color</span>
-                <span className="flex items-center gap-1.5">{["#0284c7", "#16a34a", C.dorado, C.guinda, "#7c3aed"].map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => cambiaEn("cobertura", "color", c)} className={`h-6 w-6 rounded-full ring-2 ${o.cobertura.color === c ? "ring-guinda" : "ring-transparent"}`} style={{ background: c, boxShadow: "inset 0 0 0 2px #fff" }} />)}</span>
-              </div>
-              <p className="text-[11px] leading-snug text-neutral-500">Distancia en línea recta; lo que queda sin color está a más de {o.cobertura.km} km.</p>
-            </>
+                </>
+              )}
+            </Seccion>
+          </>
+        )}
+        {pestana === "diseno" && (
+          <>
+            <Seccion id="textos" titulo="Textos" {...abre("textos")}>
+          <label className="block"><Etq>Subtítulo</Etq>
+            <input value={opc.subtitulo} onChange={(e) => cambia("subtitulo", e.target.value)} className={inputCls} />
+          </label>
+          {(o.titulo !== null || o.subtitulo !== null) && (
+            <button type="button" onClick={() => setO((p) => ({ ...p, titulo: null, subtitulo: null }))} className="text-xs font-semibold text-guinda hover:underline">Volver a los textos automáticos</button>
           )}
-          <div className="border-t border-neutral-100 pt-3"><Interruptor checked={o.calor.ver} onChange={(v) => cambiaEn("calor", "ver", v)}>Mapa de calor (densidad)</Interruptor></div>
-          {o.calor.ver && (
-            <>
-              <Deslizador label="Radio de suavizado" value={o.calor.radioKm} min={2} max={80} step={1} onChange={(v) => cambiaEn("calor", "radioKm", v)} fmt={(v) => `${v} km`} />
-              <Deslizador label="Detalle" value={o.calor.resolucion} min={60} max={300} step={10} onChange={(v) => cambiaEn("calor", "resolucion", v)} />
-              <Deslizador label="Opacidad" value={o.calor.opacidad} min={0.2} max={1} step={0.05} onChange={(v) => cambiaEn("calor", "opacidad", v)} fmt={(v) => `${Math.round(v * 100)}%`} />
-              <label className="block"><Etq>Paleta</Etq>
-                <select value={o.calor.paleta} onChange={(e) => cambiaEn("calor", "paleta", e.target.value)} className={inputCls}>
-                  {GRUPOS_PALETA.filter((x) => x !== "Personalizada").map((gr) => <optgroup key={gr} label={gr}>{PALETAS_SECUENCIALES.filter((p) => p.grupo === gr).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</optgroup>)}
-                </select>
-              </label>
-              <p className="text-[11px] leading-snug text-neutral-500">Consejo: con el mapa de calor, usa «Sin relleno» en municipios y oculta los puntos.</p>
-            </>
-          )}
-        </Seccion>
-
-        <Seccion titulo="Leyenda">
+          <label className="block"><Etq>Nota adicional</Etq>
+            <textarea rows={2} value={o.notas} onChange={(e) => cambia("notas", e.target.value)} placeholder="Ej. Elaboración propia con datos de…" className={inputCls} />
+          </label>
+            </Seccion>
+            <Seccion id="tipografia" titulo="Tipografía" {...abre("tipografia")}>
+          <label className="block"><Etq>Fuente de títulos</Etq>
+            <select value={o.fuenteTitulos} onChange={(e) => cambia("fuenteTitulos", e.target.value)} className={inputCls} style={{ fontFamily: `"${fuentePorId(o.fuenteTitulos).css}"` }}>
+              {FUENTES.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
+            </select>
+          </label>
+          <label className="block"><Etq>Fuente del texto (leyenda, notas, etiquetas)</Etq>
+            <select value={o.fuenteTexto} onChange={(e) => cambia("fuenteTexto", e.target.value)} className={inputCls} style={{ fontFamily: `"${fuentePorId(o.fuenteTexto).css}"` }}>
+              {FUENTES.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
+            </select>
+          </label>
+          <Deslizador label="Tamaño del texto" value={o.escalaTexto} min={0.7} max={1.5} step={0.05} onChange={(v) => cambia("escalaTexto", v)} fmt={(v) => `${Math.round(v * 100)}%`} />
+          <div><Etq>Título</Etq><Opciones value={o.alinearTitulo} onChange={(v) => cambia("alinearTitulo", v)} opciones={[["izquierda", "A la izquierda"], ["centro", "Centrado"]]} /></div>
+          <div><Etq>Grosor del título</Etq><Opciones value={o.pesoTitulo} onChange={(v) => cambia("pesoTitulo", v)} opciones={[[500, "Normal"], [700, "Negrita"], [800, "Extra negrita"]]} /></div>
+          <div className="flex items-center justify-between gap-3 text-sm text-neutral-700">
+            <span>Color de títulos</span>
+            <span className="flex items-center gap-1.5">
+              {["#111827", C.guindaDark, C.guinda, "#10312B", "#1F5E8C"].map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => cambia("colorTitulo", c)} className={`h-6 w-6 rounded-full ring-2 ${o.colorTitulo === c ? "ring-guinda" : "ring-transparent"}`} style={{ background: c, boxShadow: "inset 0 0 0 2px #fff" }} />)}
+              <input type="color" value={o.colorTitulo} onChange={(e) => cambia("colorTitulo", e.target.value)} className="h-6 w-8 cursor-pointer rounded border border-neutral-200" aria-label="Otro color" />
+            </span>
+          </div>
+          <label className="block"><Etq>Encabezado de la leyenda</Etq>
+            <input value={o.tituloLeyenda} onChange={(e) => cambia("tituloLeyenda", e.target.value)} className={inputCls} />
+          </label>
+          <p className="text-[11px] leading-snug text-neutral-500">El PNG incluye la fuente. El SVG solo guarda su nombre: para editarlo, instala la fuente (gratuita en Google Fonts).</p>
+            </Seccion>
+            <Seccion id="leyenda" titulo="Leyenda" {...abre("leyenda")}>
           <div><Etq>Posición</Etq><Opciones value={o.posLeyenda} onChange={(v) => cambia("posLeyenda", v)} opciones={[["panel", "Al lado"], ["sup-izq", "Mapa ↖"], ["sup-der", "Mapa ↗"], ["inf-izq", "Mapa ↙"], ["inf-der", "Mapa ↘"]]} /></div>
           <div>
             <Etq>Textos (deja vacío para el automático)</Etq>
@@ -756,9 +832,24 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
             </div>
             {Object.values(o.textosLeyenda).some(Boolean) && <button type="button" onClick={() => cambia("textosLeyenda", {})} className="mt-2 text-xs font-semibold text-guinda hover:underline">Volver a los textos automáticos</button>}
           </div>
-        </Seccion>
-
-        <Seccion titulo="Logo">
+            </Seccion>
+            <Seccion id="elementos" titulo="Elementos, encuadre y fondo" {...abre("elementos")}>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+            {[["leyenda", "Leyenda"], ["inset", "Mapa de ubicación"], ["notas", "Notas y fuente"], ["norte", "Norte"], ["escala", "Escala"], ["marco", "Marco"]].map(([k, t]) => (
+              <Interruptor key={k} checked={o.elementos[k]} onChange={(v) => cambiaEn("elementos", k, v)}>{t}</Interruptor>
+            ))}
+          </div>
+          <div><Etq>Encuadre</Etq><Opciones value={o.encuadre} onChange={(v) => cambia("encuadre", v)} opciones={[["estudio", "Área filtrada"], ["puntos", "Ajustar a los puntos"]]} /></div>
+          <div><Etq>Fondo del lienzo</Etq><Opciones value={o.colorFondo} onChange={(v) => cambia("colorFondo", v)} opciones={[["#ffffff", "Blanco"], ["#faf7f2", "Crema"], ["#f3f4f6", "Gris claro"]]} /></div>
+          <div><Etq>Mar</Etq><Opciones value={o.colorMar} onChange={(v) => cambia("colorMar", v)} opciones={[["#ffffff", "Blanco"], ["#e4eff5", "Azul claro"], ["#f3f4f6", "Gris claro"]]} /></div>
+          <div className="flex items-center justify-between gap-3 text-sm text-neutral-700">
+            <span>Área en el mapa de ubicación</span>
+            <span className="flex items-center gap-1.5">
+              {[C.guinda, C.dorado, "#235B4E", "#0868ac"].map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => cambia("colorInset", c)} className={`h-6 w-6 rounded-full ring-2 ${o.colorInset === c ? "ring-guinda" : "ring-transparent"}`} style={{ background: c, boxShadow: "inset 0 0 0 2px #fff" }} />)}
+            </span>
+          </div>
+            </Seccion>
+            <Seccion id="logo" titulo="Logo" {...abre("logo")}>
           {logo ? (
             <>
               <div className="flex items-center gap-3"><img src={logo.src} alt="Logo cargado" className="h-12 max-w-[140px] rounded border border-neutral-200 bg-white object-contain p-1" /><button type="button" onClick={quitarLogo} className="flex items-center gap-1 text-xs font-semibold text-guinda hover:underline"><Trash2 style={{ width: 13, height: 13 }} /> Quitar</button></div>
@@ -772,9 +863,12 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
             </label>
           )}
           <p className="text-[11px] leading-snug text-neutral-500">Usa una imagen con fondo transparente. Se guarda solo en este navegador.</p>
-        </Seccion>
-
-        <Seccion titulo="Varias diapositivas">
+            </Seccion>
+          </>
+        )}
+        {pestana === "exportar" && (
+          <>
+            <Seccion id="lote" titulo="Varias diapositivas (ZIP)" {...abre("lote")}>
           <p className="text-xs leading-snug text-neutral-600">Genera un mapa por cada área con el mismo estilo y los descarga juntos en un ZIP de imágenes PNG.</p>
           <div className="grid grid-cols-1 gap-2">
             <button type="button" disabled={!listo || !!lote} onClick={() => generarLote("entidad")} className="flex items-center justify-center gap-2 rounded-xl border border-guinda/30 px-3 py-2 text-sm font-bold text-guinda hover:bg-guinda/5 disabled:opacity-40"><Images style={{ width: 15, height: 15 }} /> Uno por entidad ({fmtN(selEnt.length || ents.length)})</button>
@@ -788,24 +882,17 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
             </div>
           )}
           <p className="text-[11px] leading-snug text-neutral-500">Usa el formato y la resolución elegidos ({formato.w * escala}×{formato.h * escala} px); el encuadre se ajusta a cada área.</p>
-        </Seccion>
-
-        <Seccion titulo="Encuadre y fondo">
-          <div><Etq>Encuadre</Etq><Opciones value={o.encuadre} onChange={(v) => cambia("encuadre", v)} opciones={[["estudio", "Área filtrada"], ["puntos", "Ajustar a los puntos"]]} /></div>
-          <div><Etq>Fondo del lienzo</Etq><Opciones value={o.colorFondo} onChange={(v) => cambia("colorFondo", v)} opciones={[["#ffffff", "Blanco"], ["#faf7f2", "Crema"], ["#f3f4f6", "Gris claro"]]} /></div>
-          <div><Etq>Mar</Etq><Opciones value={o.colorMar} onChange={(v) => cambia("colorMar", v)} opciones={[["#ffffff", "Blanco"], ["#e4eff5", "Azul claro"], ["#f3f4f6", "Gris claro"]]} /></div>
-          <div className="flex items-center justify-between gap-3 text-sm text-neutral-700">
-            <span>Área en el mapa de ubicación</span>
-            <span className="flex items-center gap-1.5">
-              {[C.guinda, C.dorado, "#235B4E", "#0868ac"].map((c) => <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => cambia("colorInset", c)} className={`h-6 w-6 rounded-full ring-2 ${o.colorInset === c ? "ring-guinda" : "ring-transparent"}`} style={{ background: c, boxShadow: "inset 0 0 0 2px #fff" }} />)}
-            </span>
-          </div>
-          <button type="button" onClick={() => setO({ ...DEF })} className="text-xs font-semibold text-guinda hover:underline">Restablecer todas las opciones</button>
-        </Seccion>
+            </Seccion>
+            <div className="rounded-2xl border border-neutral-200 bg-white p-4 text-xs leading-relaxed text-neutral-600">
+              Descarga el mapa actual con los botones sobre la vista previa: PNG (para PowerPoint, Google Slides o Keynote), SVG (editable en Illustrator, Inkscape o Figma) o Copiar para pegarlo directo.
+              <div className="mt-3"><button type="button" onClick={() => setO({ ...DEF })} className="font-semibold text-guinda hover:underline">Restablecer todas las opciones</button></div>
+            </div>
+          </>
+        )}
       </div>
 
-      {/* ----- Vista previa y descarga ----- */}
-      <div className="min-w-0 space-y-3">
+{/* ----- Vista previa y descarga ----- */}
+      <div className="order-1 min-w-0 space-y-3 xl:sticky xl:top-4 xl:order-2 xl:self-start">
         <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white p-3 shadow-[0_6px_24px_-8px_rgba(60,20,35,0.18)]">
           <span className="text-xs font-semibold text-neutral-500">Resolución</span>
           <Opciones value={escala} onChange={setEscala} opciones={[[1, "1×"], [2, "2×"], [3, "3×"]]} />

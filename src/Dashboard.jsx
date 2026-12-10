@@ -360,11 +360,11 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
 
   const tarjetaUbicacion = (
           <div className="rounded-2xl bg-white p-3 shadow-[0_6px_24px_-8px_rgba(60,20,35,0.18)] sm:p-5">
-            <div className="grid grid-cols-[1fr_auto] gap-2 lg:block">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 lg:block">
             <button
               onClick={buscarCercana}
               disabled={geo.status === "loading"}
-              className="flex w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-xl bg-dorado px-3 py-3.5 text-sm font-bold text-white shadow-[0_8px_20px_-6px_rgba(188,149,92,0.8)] transition hover:brightness-105 active:scale-[0.98] disabled:opacity-70"
+              className="flex w-full min-w-0 items-center justify-center gap-2.5 rounded-xl bg-dorado px-3 py-3.5 text-center text-sm font-bold leading-tight lg:whitespace-nowrap text-white shadow-[0_8px_20px_-6px_rgba(188,149,92,0.8)] transition hover:brightness-105 active:scale-[0.98] disabled:opacity-70"
             >
               {geo.status === "loading" ? <Loader2 className="h-5 w-5 animate-spin" style={{ width: 20, height: 20 }} /> : <LocateFixed className="h-5 w-5" style={{ width: 20, height: 20 }} />}
               {geo.status === "loading" ? "Obteniendo ubicación…" : "Encontrar CLUES más cercana"}
@@ -420,15 +420,15 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-dorado/70 text-dorado sm:h-10 sm:w-10">
             <Hospital className="h-5 w-5" style={{ width: 20, height: 20 }} strokeWidth={1.6} />
           </span>
-          <div className="leading-tight">
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-white/60">Catálogo CLUES</p>
-            <p className="text-[15px] font-bold tracking-tight sm:text-lg">Directorio de Establecimientos de Salud</p>
+          <div className="min-w-0 leading-tight">
+            <p className="hidden text-[11px] font-medium uppercase tracking-[0.18em] text-white/60 min-[400px]:block">Catálogo CLUES</p>
+            <p className="text-[15px] font-bold tracking-tight sm:text-lg"><span className="min-[400px]:hidden">Directorio CLUES</span><span className="hidden min-[400px]:inline">Directorio de Establecimientos de Salud</span></p>
           </div>
           <button onClick={() => setPanelCatalogo(true)} className="ml-auto hidden items-center gap-2 rounded-full border border-white/15 px-3 py-1 text-xs text-white/75 hover:bg-white/10 sm:flex">
             <Database className="h-3.5 w-3.5 text-dorado" style={{ width: 14, height: 14 }} /> Corte {catalogo.corte} · {fmtN(data.length)} unidades · Actualizar
           </button>
         </div>
-        <div className="bg-dorado">
+        <div className="hidden bg-dorado min-[400px]:block">
           <p className="mx-auto max-w-[1500px] px-4 py-1 text-right text-[11px] font-bold tracking-wide text-white sm:px-5 sm:py-1.5 sm:text-sm">
             Primer, segundo y tercer nivel de atención
           </p>
@@ -505,7 +505,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
         <main className={`${vista === "filtros" ? "hidden lg:block" : ""} min-w-0 space-y-5`}>
           {/* --- Pestañas (computadora) --- */}
           <div className="hidden gap-1 rounded-2xl bg-white p-1.5 shadow-[0_6px_24px_-8px_rgba(60,20,35,0.18)] lg:flex" role="tablist">
-            {[["resumen", "Resumen", Home, ""], ["mapa", "Mapa", MapIcon, zona ? `${fmtN(enZona.length)} en la zona` : ""], ["lista", "Lista", ListIcon, fmtN(lista.length)], ["exportar", "Exportar mapa", Presentation, ""]].map(([k, t, Ic, extra]) => (
+            {[["resumen", "Resumen", Home, ""], ["mapa", "Mapa", MapIcon, zona ? `${fmtN(enZona.length)} en la zona` : ""], ["lista", "Lista", ListIcon, fmtN(lista.length)], ["exportar", "Mapear", Presentation, "crear y exportar"]].map(([k, t, Ic, extra]) => (
               <button key={k} role="tab" aria-selected={vistaMain === k} onClick={() => irA(k)} className="flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition" style={vistaMain === k ? { background: C.guinda, color: "#fff" } : { color: C.guinda }}>
                 <Ic style={{ width: 17, height: 17 }} /> {t}
                 {extra && <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={vistaMain === k ? { background: "rgba(255,255,255,0.2)" } : { background: "#f4ebe7" }}>{extra}</span>}
@@ -769,7 +769,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                       <b className="text-guinda">
                         {motivoSinCalles === "csp" ? "El visor de Claude bloquea las imágenes del mapa de calles." : motivoSinCalles === "offline" ? "Sin conexión a internet: no se pudo cargar el mapa de calles." : "No se pudo cargar el mapa de calles."}
                       </b>{" "}
-                      Se muestran carreteras, ciudades y límites del INEGI. Para navegar usa <b>“Cómo llegar”</b> en cada unidad o el botón
+                      Se muestra el mapa base del INEGI (Marco Geoestadístico 2025): al acercarte aparecen localidades, manzanas y calles. Para navegar usa <b>“Cómo llegar”</b> en cada unidad o el botón
                       <span className="mx-1 inline-block rounded border border-neutral-300 px-1 font-bold text-guinda">Google Maps</span>del mapa.
                       {motivoSinCalles === "csp" && " Abierto como archivo HTML en Chrome o Safari sí muestra calles y satélite."}
                     </span>
@@ -829,7 +829,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             </div>
             <p className="border-t border-neutral-100 px-4 py-2 text-[11px] text-neutral-500 sm:px-5">
               {zona ? `${fmtN(enZona.length)} puntos en la zona mostrada` : "Sin puntos: toca «Ver CLUES en esta zona»"}{cuenta.sinCoord ? ` · ${fmtN(cuenta.sinCoord)} unidades sin ubicación confiable (fuera de su entidad o sin coordenadas) aparecen solo en la lista` : ""}. Límites: Marco Geoestadístico INEGI 2025.
-              {tilesOk === false && " Sin mapa de calles: se muestran carreteras y lagos (Natural Earth), localidades (CLUES) y límites (INEGI)."}
+              {tilesOk === false && " Mapa base INEGI: límites, localidades, manzanas y calles del Marco Geoestadístico 2025 (al acercarte); carreteras y lagos de Natural Earth."}
             </p>
           </section>
 
@@ -884,18 +884,19 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
       {/* --- Navegación inferior (celular) --- */}
       {!ampliado && !detalle && !panelCatalogo && (
         <nav className="fixed inset-x-0 bottom-0 z-[1500] border-t border-neutral-200 bg-white/95 backdrop-blur lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Navegación principal">
-          <div className="mx-auto grid max-w-lg grid-cols-5 items-end px-1 pt-1.5">
+          <div className="mx-auto grid max-w-lg grid-cols-6 items-end px-0.5 pt-1.5">
             {[
               ["Resumen", Home, () => irA("resumen"), 0, "resumen"],
               ["Filtros", Filter, () => irA("filtros"), nFiltros, "filtros"],
               null,
               ["Mapa", MapIcon, () => irA("mapa"), 0, "mapa"],
               ["Lista", ListIcon, () => irA("lista"), 0, "lista"],
+              ["Mapear", Presentation, () => irA("exportar"), 0, "exportar"],
             ].map((it) => {
               if (it) {
                 const [t, Ic, fn, badge, k] = it;
                 return (
-                  <button key={t} onClick={fn} aria-current={vista === k ? "page" : undefined} className="relative flex flex-col items-center gap-0.5 pb-2 pt-1 text-[10.5px] font-semibold active:text-guinda" style={{ color: vista === k ? C.guinda : "#737373" }}>
+                  <button key={t} onClick={fn} aria-current={vista === k ? "page" : undefined} className="relative flex min-w-0 flex-col items-center gap-0.5 pb-2 pt-1 text-[10px] font-semibold active:text-guinda min-[360px]:text-[10.5px]" style={{ color: vista === k ? C.guinda : "#737373" }}>
                     <Ic style={{ width: 22, height: 22 }} />
                     {t}
                     {badge > 0 && <span className="absolute right-[22%] top-0 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: C.guinda }}>{badge}</span>}
