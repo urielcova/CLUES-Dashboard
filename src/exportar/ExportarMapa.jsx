@@ -35,6 +35,7 @@ const DEF = {
   elementos: { leyenda: true, inset: true, notas: true, norte: true, escala: true, marco: true, recuadro: false },
   contorno: { modo: "fusionado", grosor: 2.2, color: "#1f2937" },
   margen: 2,
+  tamInset: 0.65,
   margenLienzo: 2.4,
   fuenteTitulos: "montserrat",
   fuenteTexto: "montserrat",
@@ -72,7 +73,7 @@ function cargarFuente(f) {
   // la hoja de estilos tarda un momento en registrar las @font-face
   return new Promise((ok) => setTimeout(ok, 150)).then(esperar).then(() => new Promise((ok) => setTimeout(ok, 300))).then(esperar).catch(() => {});
 }
-const CLAVE_LS = "clues-exportar-v7";
+const CLAVE_LS = "clues-exportar-v8";
 const leerLS = () => {
   try {
     const v = JSON.parse(localStorage.getItem(CLAVE_LS) || "{}");
@@ -838,10 +839,11 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
             </Seccion>
             <Seccion id="elementos" titulo="Elementos, encuadre y fondo" {...abre("elementos")}>
           <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-            {[["leyenda", "Leyenda"], ["inset", "Mapa de ubicación"], ["notas", "Notas y fuente"], ["norte", "Norte"], ["escala", "Escala"], ["marco", "Marco"], ["recuadro", "Recuadro en ubicación"]].map(([k, t]) => (
+            {[["leyenda", "Leyenda"], ["inset", "Mapa de ubicación"], ["notas", "Notas y fuente"], ["norte", "Norte"], ["escala", "Escala"], ["marco", "Marco"]].map(([k, t]) => (
               <Interruptor key={k} checked={o.elementos[k]} onChange={(v) => cambiaEn("elementos", k, v)}>{t}</Interruptor>
             ))}
           </div>
+          {o.elementos.inset && <Deslizador label="Tamaño del mapa de ubicación" value={o.tamInset} min={0.35} max={1} step={0.05} onChange={(v) => cambia("tamInset", v)} fmt={(v) => `${Math.round(v * 100)}% del panel`} />}
           <div className="border-t border-neutral-100 pt-3">
             <Etq>Contorno del área de estudio</Etq>
             <Opciones value={o.contorno.modo} onChange={(v) => cambiaEn("contorno", "modo", v)} opciones={[["fusionado", "Fusionado"], ["municipios", "Por municipio"], ["no", "Sin contorno"]]} />
