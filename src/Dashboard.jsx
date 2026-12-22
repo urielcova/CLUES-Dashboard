@@ -154,12 +154,12 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
     ...(texto.trim() ? [{ k: "q", t: `«${texto.trim()}»`, quitar: () => setTexto("") }] : []),
     ...selEnt.map((e) => ({ k: `e${e}`, t: titleCase(e), quitar: () => setSelEnt((a) => a.filter((x) => x !== e)) })),
     ...selMun.map((m) => ({ k: `m${m}`, t: titleCase(m.split("||")[1]), quitar: () => setSelMun((a) => a.filter((x) => x !== m)) })),
-    ...selInst.map((i) => ({ k: `i${i}`, t: instInfo(i).sigla, quitar: () => setSelInst((a) => a.filter((x) => x !== i)) })),
+    ...selInst.map((i) => ({ k: `i${i}`, t: titleCase(i), quitar: () => setSelInst((a) => a.filter((x) => x !== i)) })),
     ...selNiv.map((n) => ({ k: `n${n}`, t: titleCase(n), quitar: () => setSelNiv((a) => a.filter((x) => x !== n)) })),
     ...selCal.map((c) => ({ k: `c${c}`, t: optCalidad.find((x) => x.value === c)?.label || c, quitar: () => setSelCal((a) => a.filter((x) => x !== c)) })),
   ];
   const filtrosTexto = [
-    selInst.length ? (selInst.length <= 3 ? selInst.map((i) => instInfo(i).sigla).join(", ") : `${selInst.length} instituciones`) : "",
+    selInst.length ? (selInst.length <= 2 ? selInst.map((i) => titleCase(i)).join(", ") : `${selInst.length} instituciones`) : "",
     selNiv.length && selNiv.length < 3 ? selNiv.map((n) => titleCase(n)).join(" y ") : "",
     texto.trim() ? `búsqueda «${texto.trim()}»` : "",
   ].filter(Boolean).join(" · ");

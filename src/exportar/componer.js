@@ -561,75 +561,109 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
     ctx.globalAlpha = 1;
   }
 
-  // 5) Etiquetas
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  if (o.etiquetas.municipios && prep.munsEstudio.length <= 160) {
-    ctx.font = fuente(1.25 * u, 500);
-    for (const f of prep.munsEstudio) { const [x, y] = pr(f.properties.lng, f.properties.lat); textoHalo(ctx, titleCase(f.properties.mun), x, y, 1.25 * u, "#374151"); }
+  // 5) Etiquetas: se colocan sin encimarse entre sí ni sobre los puntos y marcadores.
+  //    Cada nombre prueba su posición y varias alternativas alrededor; si ninguna está libre, se omite.
+  const ocupado = [];
+  const choca = (c) => ocupado.some((q) => c[0] < q[2] && c[2] > q[0] && c[1] < q[3] && c[3] > q[1]);
+  const dentroMapa = (c) => c[0] >= R.x && c[2] <= R.x + R.w && c[1] >= R.y && c[3] <= R.y + R.h;
+  if (o.puntos.ver) {
+    const rp = o.puntos.tam * u * 0.11 + 0.15 * u;
+    for (const p of prep.puntos) { const [x, y] = pr(p.LONGITUD, p.LATITUD); ocupado.push([x - rp, y - rp, x + rp, y + rp]); }
   }
-  if (o.etiquetas.jurisdicciones && prep.jurs.length) {
-    ctx.font = fuente(1.6 * u, 700);
-    for (const j of prep.jurs) { const [x, y] = pr(j.lng, j.lat); textoHalo(ctx, titleCase(j.nombre), x, y, 1.6 * u, "#111827"); }
+  const rsSel = Math.max(1.7 * u, o.puntos.tam * u * 0.24) * (o.tamSel || 1) * (o.etiquetaSel === "numero" ? 1 : 0.8);
+  for (const p of seleccion) { if (p.LATITUD == null) continue; const [x, y] = pr(p.LONGITUD, p.LATITUD); ocupado.push([x - rsSel, y - rsSel, x + rsSel, y + rsSel]); }
+  if (prep.saludComp) { const rc = Math.max(0.7 * u, o.puntos.tam * u * 0.13); for (const sv of prep.saludComp) { const [x, y] = pr(sv.lng, sv.lat); ocupado.push([x - rc, y - rc, x + rc, y + rc]); } }
+  // nombres de los establecimientos de interés (se reservan primero: tienen prioridad)
+  const nombresSel = [];
+  if (o.etiquetaSel === "nombre" || o.etiquetaSel === "clues") {
+    ctx.font = fuente(1.55 * u, 700);
+    for (const p of seleccion) {
+      if (p.LATITUD == null) continue;
+      const [x, y] = pr(p.LONGITUD, p.LATITUD);
+      const t = o.etiquetaSel === "clues" ? p.CLUES : titleCase(p["NOMBRE DE LA UNIDAD"]);
+      const w = ctx.measureText(t).width, h = 1.55 * u * 1.3;
+      const opciones = [[x + rsSel * 1.5, y, "left"], [x - rsSel * 1.5, y, "right"], [x, y - rsSel - h * 0.7, "center"], [x, y + rsSel + h * 0.7, "center"]];
+      for (const [lx, ly, al] of opciones) {
+        const x0 = al === "left" ? lx : al === "right" ? lx - w : lx - w / 2;
+        const c = [x0 - 0.3 * u, ly - h / 2, x0 + w + 0.3 * u, ly + h / 2];
+        if (!choca(c) || lx === opciones[opciones.length - 1][0]) { ocupado.push(c); nombresSel.push([t, lx, ly, al]); break; }
+      }
+    }
   }
-  if (o.etiquetas.entidades) {
-    ctx.font = fuente((prep.nacional ? 1.45 : 2) * u, 700);
+  const colocar = (t, x, y, px, peso, color, forzar = false) => {
+    ctx.font = fuente(px, peso);
+    const w = ctx.measureText(t).width, h = px * 1.25 * ESC_T;
+    const d = h * 0.95;
+    for (const [dx, dy] of [[0, 0], [0, -d], [0, d], [w / 2 + 0.6 * u, 0], [-w / 2 - 0.6 * u, 0], [0, -2 * d], [0, 2 * d]]) {
+      const c = [x + dx - w / 2 - 0.3 * u, y + dy - h / 2, x + dx + w / 2 + 0.3 * u, y + dy + h / 2];
+      if (!dentroMapa(c) || choca(c)) continue;
+      ocupado.push(c);
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      textoHalo(ctx, t, x + dx, y + dy, px, color);
+      return true;
+    }
+    if (forzar) { ctx.textAlign = "center"; ctx.textBaseline = "middle"; textoHalo(ctx, t, x, y, px, color); }
+    return false;
+  };
+  // jurisdicciones (más importantes) antes que municipios
+  if (o.etiquetas.jurisdicciones && prep.jurs.length)
+    for (const j of prep.jurs) { const [x, y] = pr(j.lng, j.lat); colocar(titleCase(j.nombre), x, y, 1.6 * u, 700, "#111827"); }
+  if (o.etiquetas.entidades)
     for (const f of g.entFC.features) {
       const c = g.entCentros.get(fold(f.properties.ent));
       if (!c) continue;
       const [x, y] = pr(c[1], c[0]);
-      if (x < R.x || x > R.x + R.w || y < R.y || y > R.y + R.h) continue;
-      textoHalo(ctx, titleCase(f.properties.ent).toUpperCase(), x, y, 2 * u, "#4b5563");
+      colocar(titleCase(f.properties.ent).toUpperCase(), x, y, (prep.nacional ? 1.45 : 2) * u, 700, "#4b5563");
     }
-  }
-
-  // 5b) Localidades principales (Marco Geoestadístico: las de mayor superficie amanzanada), sin encimarse
+  // localidades principales (Marco Geoestadístico: las de mayor superficie amanzanada)
   if (ref.localidades && mz.loc) {
     const cand = mz.loc
       .filter((l) => (ref.localidadesRurales || l.urbana) && l.lng >= ba && l.lng <= bc && l.lat >= bb && l.lat <= bd && (!enEstudio || enEstudio.has(claveLoc(l.ent, l.mun))))
       .sort((x, y) => y.area - x.area);
     const fs = 1.45 * u;
-    ctx.font = fuente(fs, 600);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    const puestos = [];
     let n = 0;
     for (const l of cand) {
       if (n >= (ref.localidadesN || 12)) break;
       const [x, y] = pr(l.lng, l.lat);
-      if (x < R.x || x > R.x + R.w || y < R.y || y > R.y + R.h) continue;
-      const w = ctx.measureText(l.nombre).width + 1.4 * u, h = fs * 1.4;
-      const caja = [x - 0.7 * u, y - h / 2, x + w, y + h / 2];
-      if (puestos.some((q) => caja[0] < q[2] && caja[2] > q[0] && caja[1] < q[3] && caja[3] > q[1])) continue;
-      puestos.push(caja);
-      n++;
-      ctx.beginPath(); ctx.arc(x, y, 0.45 * u, 0, Math.PI * 2);
-      ctx.fillStyle = "#111827"; ctx.fill(); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 0.16 * u; ctx.stroke();
-      textoHalo(ctx, l.nombre, x + 0.9 * u, y, fs, "#111827");
+      ctx.font = fuente(fs, 600);
+      const w = ctx.measureText(l.nombre).width, h = fs * 1.3 * ESC_T;
+      const opciones = [[x + 0.9 * u, "left"], [x - 0.9 * u, "right"]];
+      let ok = false;
+      for (const [lx, al] of opciones) {
+        const x0 = al === "left" ? lx : lx - w;
+        const c = [Math.min(x0, x - 0.6 * u) - 0.2 * u, y - h / 2, Math.max(x0 + w, x + 0.6 * u) + 0.2 * u, y + h / 2];
+        if (!dentroMapa(c) || choca(c)) continue;
+        ocupado.push(c);
+        ctx.beginPath(); ctx.arc(x, y, 0.45 * u, 0, Math.PI * 2);
+        ctx.fillStyle = "#111827"; ctx.fill(); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 0.16 * u; ctx.stroke();
+        ctx.textAlign = al; ctx.textBaseline = "middle";
+        textoHalo(ctx, l.nombre, lx, y, fs, "#111827");
+        ok = true; break;
+      }
+      if (ok) n++;
     }
   }
-
-  // 5c) Nombres de vialidades principales (Marco Geoestadístico), sin encimarse
-  if (mz.det && det.nombresCalles) {
-    const vistos = new Set(), puestos = [];
-    const fs = 1.2 * u;
-    ctx.font = fuente(fs, 600); ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    const lista = [];
-    for (const [ent, d] of mz.det) for (const c of d.calles || []) if (c.nombre && (!enEstudio || enEstudio.has(claveLoc(ent, c.mun)))) lista.push(c);
-    for (const c of lista) {
-      if (puestos.length > 60) break;
-      const k = c.nombre.toLowerCase();
-      if (vistos.has(k)) continue;
-      const l = c.lineas[0];
-      if (!l || l.length < 2) continue;
-      const m = l[Math.floor(l.length / 2)];
-      const [x, y] = pr(m[0], m[1]);
-      if (x < R.x || x > R.x + R.w || y < R.y || y > R.y + R.h) continue;
-      const w = ctx.measureText(c.nombre).width, caja = [x - w / 2 - u, y - fs, x + w / 2 + u, y + fs];
-      if (puestos.some((q) => caja[0] < q[2] && caja[2] > q[0] && caja[1] < q[3] && caja[3] > q[1])) continue;
-      puestos.push(caja); vistos.add(k);
-      textoHalo(ctx, c.nombre, x, y, fs, "#57534e");
+  if (o.etiquetas.municipios && prep.munsEstudio.length <= 160)
+    for (const f of [...prep.munsEstudio].sort((a, b) => areaKm2(b) - areaKm2(a))) {
+      const [x, y] = pr(f.properties.lng, f.properties.lat);
+      colocar(titleCase(f.properties.mun), x, y, 1.25 * u, 500, "#374151");
     }
+  // nombres de vialidades principales (Marco Geoestadístico)
+  if (mz.det && det.nombresCalles) {
+    const vistos = new Set();
+    let n = 0;
+    for (const [ent, d] of mz.det)
+      for (const c of d.calles || []) {
+        if (n > 60) break;
+        if (!c.nombre || (enEstudio && !enEstudio.has(claveLoc(ent, c.mun)))) continue;
+        const k = c.nombre.toLowerCase();
+        if (vistos.has(k)) continue;
+        const l = c.lineas[0];
+        if (!l || l.length < 2) continue;
+        const m = l[Math.floor(l.length / 2)];
+        const [x, y] = pr(m[0], m[1]);
+        if (colocar(c.nombre, x, y, 1.2 * u, 600, "#57534e")) { vistos.add(k); n++; }
+      }
   }
   if (prep.saludComp) {
     const r = Math.max(0.7 * u, o.puntos.tam * u * 0.13);
@@ -668,13 +702,11 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
         ctx.textAlign = "center";
         ctx.fillStyle = esOscuro(o.colorSel) ? "#ffffff" : "#111827";
         ctx.fillText(String(i + 1), x, y + rs * 0.05);
-      } else if (o.etiquetaSel !== "ninguna") {
-        ctx.font = fuente(1.55 * u, 700);
-        ctx.textAlign = "left";
-        textoHalo(ctx, o.etiquetaSel === "clues" ? p.CLUES : titleCase(p["NOMBRE DE LA UNIDAD"]), x + rs * 1.5, y, 1.55 * u, "#111827");
       }
     });
   }
+  ctx.font = fuente(1.55 * u, 700);
+  for (const [t, lx, ly, al] of nombresSel) { ctx.textAlign = al; ctx.textBaseline = "middle"; textoHalo(ctx, t, lx, ly, 1.55 * u, "#111827"); }
   ctx.restore();
 
   // 7) Marco, norte y escala
@@ -806,11 +838,15 @@ function dibujarInset(ctx, R, u, g, o, prep) {
     trazarFeatures(ctx, prep.setMun.size ? prep.munsEstudio : prep.entEstudio, pr);
     ctx.fillStyle = o.colorInset; ctx.fill();
   }
-  const [a, b, c, d] = aplicarVista(prep.bbox, o.vista);
-  const [x0, y0] = pr(a, d), [x1, y1] = pr(c, b);
-  if (o.elementos.recuadro && (o.encuadre === "puntos" || prep.nacional === false || o.vista)) {
-    ctx.strokeStyle = "#111827"; ctx.lineWidth = 0.14 * u;
-    ctx.strokeRect(x0, y0, Math.max(x1 - x0, 2), Math.max(y1 - y0, 2));
+  // Sin recuadro negro: si el área se ve diminuta en el mapa de México, se señala con un círculo del mismo color
+  if (!prep.nacional) {
+    const [a, b, c, d] = prep.bbox;
+    const [x0, y0] = pr(a, d), [x1, y1] = pr(c, b);
+    const lado = Math.max(x1 - x0, y1 - y0);
+    if (lado < 2.2 * u) {
+      ctx.beginPath(); ctx.arc((x0 + x1) / 2, (y0 + y1) / 2, Math.max(lado / 2 + 0.6 * u, 1.1 * u), 0, Math.PI * 2);
+      ctx.strokeStyle = o.colorInset; ctx.lineWidth = 0.22 * u; ctx.stroke();
+    }
   }
   ctx.strokeStyle = "#9ca3af"; ctx.lineWidth = 0.1 * u; ctx.strokeRect(R.x, R.y, R.w, R.h);
   ctx.restore();
@@ -841,8 +877,9 @@ function panelInterno(ctx, P, u, g, o, prep, conLeyenda) {
   // Mapa de ubicación
   let yR = P.y;
   if (o.elementos.inset && !prep.nacional) {
-    const h = colR.w * (lateral ? 0.5 : 0.62);
-    dibujarInset(ctx, { x: colR.x, y: yR, w: colR.w, h }, u, g, o, prep);
+    // es solo referencia: ocupa una parte del panel (65 % del ancho por defecto)
+    const w = colR.w * Math.min(1, Math.max(0.35, o.tamInset ?? 0.65)), h = w * 0.62;
+    dibujarInset(ctx, { x: colR.x, y: yR, w, h }, u, g, o, prep);
     yR += h + 2.2 * u;
   }
   let y = lateral ? yR : P.y;
@@ -860,7 +897,7 @@ function panelInterno(ctx, P, u, g, o, prep, conLeyenda) {
   }
   const altoLinea = (l) => (l[2] ? fs * 0.55 : fs * 1.35) * ESC_T;
   const altoNotas = lineasNotas.reduce((t, l) => t + altoLinea(l), 0);
-  const limiteLeyenda = lateral ? limite - altoNotas - u : limite;
+  const limiteLeyenda = lateral ? limite - altoNotas - 2.4 * u * ESC_T : limite;
 
   if (o.elementos.leyenda && conLeyenda) completo = dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, lateral ? (colL.w > 30 * u ? 2 : 1) : 3).completo;
 
@@ -900,7 +937,7 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
     ctx.textBaseline = "top";
     for (const l of envolver(ctx, s.titulo, colL.w)) { ctx.fillText(l, colL.x, y); y += fl * 1.4 * ESC_T; }
     y += 0.4 * u;
-    const filas = Math.max(1, Math.floor((limiteLeyenda - y) / paso));
+    const filas = Math.max(1, Math.floor((limiteLeyenda - y - cuadro) / paso) + 1); // la última fila termina antes del límite
     const cols = Math.min(maxCols, Math.max(unaCol || s.items.length <= 3 ? 1 : maxCols, Math.ceil(s.items.length / filas)));
     const cabe = filas * cols;
     const items = s.items.length > cabe && cabe > 1 ? [...s.items.slice(0, cabe - 1), { texto: `… y ${s.items.length - cabe + 1} más`, sinMarca: true }] : s.items;
@@ -916,7 +953,7 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
       let t = it.texto;
       const maxW = anchoCol - cuadro - 2 * u;
       while (ctx.measureText(t).width > maxW && t.length > 4) t = t.slice(0, -2);
-      if (t !== it.texto) t = t.replace(/\s*\S?$/, "") + "…";
+      if (t !== it.texto) { t = t.replace(/\s*\S?$/, "") + "…"; completo = false; }
       ctx.fillText(t, cx + (it.sinMarca ? 0 : cuadro * (it.gradiente ? 2.4 : 1) + 1 * u), cy + cuadro / 2);
       ctx.textBaseline = "top";
     });
