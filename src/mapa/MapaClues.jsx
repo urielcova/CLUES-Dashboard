@@ -49,24 +49,12 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     });
     // Referencias para orientarse sin mapa de calles (se construyen solo si hacen falta)
     lyr.current.cargarReferencia = null;
-      // Referencias para orientarse sin mapa de calles: manchas urbanas, agua y carreteras (Natural Earth)
+      // Referencias para orientarse sin mapa de calles: lagos y ríos (Natural Earth)
     lyr.current.cargarReferencia = () => capaReferencia().then((R) => {
         const opt = { pane: "fondo", renderer: fondoCanvas, interactive: false };
-        // las manchas urbanas vienen ahora del Marco Geoestadístico (capaMarco); de Natural Earth solo agua y carreteras
+        // las localidades vienen del Marco Geoestadístico y las carreteras de la Red Nacional de Caminos (capaMarco)
         L.geoJSON(R.lagos, { ...opt, style: { color: "#9cc3d8", weight: 0.8, fillColor: "#b9d7e6", fillOpacity: 1 } }).addTo(base);
         L.geoJSON(R.rios, { ...opt, style: { color: "#9cc3d8", weight: 1.2 } }).addTo(base);
-        const carreteras = [2, 1, 0].map((t) =>
-          L.layerGroup([
-            L.geoJSON(R.carreteras[t], { ...opt, style: { color: "#ffffff", weight: [5, 3.6, 2.6][t], opacity: 0.95, lineCap: "round" } }),
-            L.geoJSON(R.carreteras[t], { ...opt, style: { color: ["#e59a4d", "#f2c36b", "#d9cbb8"][t], weight: [2.8, 1.8, 1.2][t], lineCap: "round" } }),
-          ])
-        );
-        const mostrar = () => {
-          const z = map.getZoom();
-          carreteras.forEach((g, i) => { const t = 2 - i; const ver = t === 0 ? z >= 5 : t === 1 ? z >= 6 : z >= 7; if (ver) g.addTo(base); else base.removeLayer(g); });
-        };
-        mostrar();
-        map.on("zoomend", mostrar);
       });
     // Diagnóstico: ¿el visor bloquea las imágenes del mapa por política de seguridad (CSP)?
     const onCSP = (e) => { if (/cartocdn|openstreetmap|arcgisonline|googleapis/.test(e.blockedURI || "")) onTilesStatus(false, "csp"); };

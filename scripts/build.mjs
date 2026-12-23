@@ -63,7 +63,7 @@ const sustituir = (t, buscar, poner) => {
 };
 
 // 3) Cargador: la versión de caché es la huella del código y los datos, así cambia sola
-const datos = { "d-base": "catalogo.json", "d-ent": "entidades.json", "d-mun": "municipios.json", "d-ref": "referencia.json", "d-detalles": "detalles.json", "w-xlsx-gz": "xlsx.js" };
+const datos = { "d-base": "catalogo.json", "d-ent": "entidades.json", "d-mun": "municipios.json", "d-ref": "referencia.json", "d-detalles": "detalles.json", "w-xlsx-gz": "xlsx.js", "r-nac": "rnc/nacional.json" };
 const gz = Object.fromEntries(Object.entries(datos).map(([id, f]) => [id, readFileSync(ruta("datos", f + ".gz"))]));
 const huella = createHash("sha256");
 for (const b of [appJs, leafletJs, ...Object.values(gz)]) huella.update(b);
@@ -74,6 +74,8 @@ const marco = ["localidades.json.gz", "rurales.json.gz", ...["ageb", "mun"].flat
     .filter((e) => readdirSync(ruta("datos", "marco", "ent", e)).includes("servicios.json.gz"))
     .flatMap((e) => ["manzanas", "calles", "servicios"].map((c) => `ent/${e}/${c}.json.gz`))];
 for (const f of marco) huella.update(readFileSync(ruta("datos", "marco", f)));
+// Red Nacional de Caminos: el detalle por entidad (la red nacional va en «datos» y también en el archivo único)
+for (const f of readdirSync(ruta("datos", "rnc", "ent")).sort()) huella.update(readFileSync(ruta("datos", "rnc", "ent", f)));
 const V = huella.digest("hex").slice(0, 10);
 const inicio = ["d-base", "d-ent", "d-mun", "d-ref"].reduce((s, id) => s + gz[id].length, 0);
 const tamJs = [Buffer.byteLength(leafletJs), Buffer.byteLength(appJs)];

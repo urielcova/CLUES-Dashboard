@@ -89,11 +89,7 @@ export const capaReferencia = () =>
   (_ref ??= gunzipB64(blob("d-ref")).then((B) => {
     const fcL = (lst) => ({ type: "FeatureCollection", features: lst.map((parts) => ({ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: decodeLines(parts, B.q) } })) });
     const fcP = (lst) => ({ type: "FeatureCollection", features: lst.map((parts) => ({ type: "Feature", properties: {}, geometry: { type: "MultiPolygon", coordinates: decodeLines(parts, B.q).map((r) => [r]) } })) });
-    const porTipo = [[], [], []];
-    B.r.forEach(([t, parts]) => porTipo[t].push(parts));
     return {
-      carreteras: porTipo.map(fcL),
-      urbano: fcP(B.u),
       lagos: fcP(B.l),
       rios: fcL(B.v),
       localidades: B.p.map(([la, lo, n, nombre, ent]) => [la / B.q, lo / B.q, n, nombre, ent]),
@@ -141,6 +137,17 @@ export const marcoMunDetalle = (cveEnt) => {
   if (!_mMun.has(id))
     _mMun.set(id, gunzipB64(blob(`m-mun-${id}`)).then((M) => { const r = anillosDe(M.g, M.q); return new Map(M.k.map((k, i) => [k, { type: "MultiPolygon", coordinates: r[i].map((a) => [a]) }])); }).catch((e) => { _mMun.delete(id); throw e; }));
   return _mMun.get(id);
+};
+/* Red Nacional de Caminos 2026 (INEGI, SICT, IMT). Clases: 0 cuota · 1 federal libre · 2 estatal, municipal u otra
+   · 3 vialidad urbana principal · 4 enlace · 5 camino. La red nacional es ligera; el detalle va por entidad. */
+let _rnc = null;
+const _rncEnt = new Map();
+const viasDe = (R, ent) => { const g = lineasDe(R.g.map((f) => [f]), R.q); return R.c.map((clase, i) => ({ clase, num: R.d[i], nombre: R.n?.[i] || "", ent: ent || R.e[i], lineas: g[i] })); };
+export const rncNacional = () => (_rnc ??= gunzipB64(blob("r-nac")).then((R) => viasDe(R)).catch((e) => { _rnc = null; throw e; }));
+export const rncEntidad = (cveEnt) => {
+  const id = String(cveEnt).padStart(2, "0");
+  if (!_rncEnt.has(id)) _rncEnt.set(id, gunzipB64(blob(`r-ent-${id}`)).then((R) => viasDe(R, +cveEnt)).catch((e) => { _rncEnt.delete(id); throw e; }));
+  return _rncEnt.get(id);
 };
 /* Detalle por entidad (Marco Geoestadístico completo): manzanas, calles y servicios (agua, carreteras locales, salud) */
 const _mEnt = new Map();

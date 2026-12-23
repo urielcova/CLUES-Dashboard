@@ -382,7 +382,7 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
     if (o.bordesMun) { trazarFeatures(ctx, prep.munsEstudio, pr); ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = lw; ctx.stroke(); }
   }
 
-  // 2b) Marco Geoestadístico (INEGI): AGEB y localidades; Natural Earth: agua y carreteras
+  // 2b) Marco Geoestadístico (INEGI): AGEB y localidades; Natural Earth: ríos y lagos
   const ref = o.ref || {};
   const mz = g.marco || {};
   const enEstudio = prep.nacional ? null : new Set(prep.munsEstudio.map((f) => f.properties.key));
@@ -430,7 +430,7 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
     ctx.fillStyle = "#57534e";
     ctx.fill();
   }
-  // 2c) Detalle por entidad (Marco Geoestadístico completo): manzanas, agua, calles, carreteras locales
+  // 2c) Detalle por entidad (Marco Geoestadístico completo): manzanas, agua, calles, vías férreas
   const det = o.det || {};
   if (mz.det) {
     const dentro = (ent, mun) => !enEstudio || enEstudio.has(claveLoc(ent, mun));
@@ -456,13 +456,10 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
         ctx.strokeStyle = princ ? "#7a6e63" : "#b7aea3"; ctx.lineWidth = (princ ? 0.16 : 0.06) * u; ctx.lineCap = "round"; ctx.stroke();
       }
     }
-    if (det.carreteras) {
-      const estilo = { Carretera: ["#c2410c", 0.2, []], Camino: ["#92735a", 0.1, [0.6, 0.5]], "Vía Férrea": ["#1f2937", 0.12, [0.9, 0.5]] };
-      for (const [clase, [col, gr, dash]] of Object.entries(estilo)) {
-        ctx.beginPath();
-        for (const [ent, d] of mz.det) for (const l of d.servicios?.lineas || []) if (l.clase === clase && dentro(ent, l.mun)) trazarAnillos(ctx, l.lineas, pr, false, 0.5, true);
-        ctx.setLineDash(dash.map((x) => x * u)); ctx.strokeStyle = col; ctx.lineWidth = gr * u; ctx.stroke(); ctx.setLineDash([]);
-      }
+    if (det.ferreas) {
+      ctx.beginPath();
+      for (const [ent, d] of mz.det) for (const l of d.servicios?.lineas || []) if (l.clase === "Vía Férrea" && dentro(ent, l.mun)) trazarAnillos(ctx, l.lineas, pr, false, 0.5, true);
+      ctx.setLineDash([0.9 * u, 0.5 * u]); ctx.strokeStyle = "#1f2937"; ctx.lineWidth = 0.12 * u; ctx.stroke(); ctx.setLineDash([]);
     }
   }
   if (g.ref) {
@@ -472,15 +469,28 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
       trazarLineas(ctx, g.ref.rios.features, pr);
       ctx.strokeStyle = "#7fb3d5"; ctx.lineWidth = 0.16 * u; ctx.lineCap = "round"; ctx.stroke();
     }
-    if (ref.carreteras && ref.carreteras !== "no") {
-      const tipos = ref.carreteras === "todas" ? [2, 1, 0] : [0];
-      for (const t of tipos) {
-        trazarLineas(ctx, g.ref.carreteras[t].features, pr);
-        ctx.lineCap = "round";
-        ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = [0.5, 0.36, 0.26][t] * u; ctx.stroke();
-        ctx.strokeStyle = ["#d9622b", "#e6a23c", "#b9a58f"][t]; ctx.lineWidth = [0.28, 0.18, 0.12][t] * u; ctx.stroke();
+  }
+  // 2d) Red Nacional de Caminos (INEGI, SICT, IMT): grosor por tipo; el detalle por entidad sustituye a la red ligera
+  const vias = viasVisibles(g, o, bbox, prep.nacional);
+  if (vias.length) {
+    const gv = (o.ref.grosorVias || 1) * (prep.nacional ? 0.55 : 1); // a escala nacional, más finas para no tapar los municipios
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const dibujar = (clases, casco) => {
+      for (const c of clases) {
+        const [color, ancho] = VIAS[c];
+        ctx.beginPath();
+        for (const v of vias) if (v.clase === c) trazarAnillos(ctx, v.lineas, pr, false, 0.5, true);
+        if (c === 5) ctx.setLineDash([0.45 * u, 0.35 * u]);
+        ctx.strokeStyle = casco ? "rgba(255,255,255,0.9)" : color;
+        ctx.lineWidth = (ancho * gv + (casco ? 0.16 : 0)) * u;
+        ctx.stroke(); ctx.setLineDash([]);
       }
+    };
+    if (o.ref.caminos) { // los caminos solo dentro del área de estudio
+      ctx.save(); trazarFeatures(ctx, prep.munsEstudio, pr); ctx.clip(); dibujar([5], false); ctx.restore();
     }
+    dibujar(prep.nacional ? [1, 0] : [4, 3, 2, 1, 0], true);
+    dibujar([4, 3, 2, 1, 0], false);
   }
 
   // 3) Límites estatales y contorno del área de estudio
@@ -665,6 +675,29 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
         if (colocar(c.nombre, x, y, 1.2 * u, 600, "#57534e")) { vistos.add(k); n++; }
       }
   }
+  // números de carretera: al final, para que los nombres de lugares tengan prioridad
+  if (o.ref?.numeros && vias.length) {
+    const previos = new Map(), todos = [];
+    const px = 1.05 * u;
+    const aire = (prep.nacional ? 9 : 6) * u; // distancia mínima entre dos números cualesquiera
+    for (const cl of prep.nacional ? [0, 1] : [0, 1, 2])
+      for (const v of vias) {
+        if (v.clase !== cl || !v.num) continue;
+        const l = v.lineas[0], m = l[Math.floor(l.length / 2)];
+        const [x, y] = pr(m[0], m[1]);
+        if (todos.some(([a, b]) => Math.hypot(a - x, b - y) < aire)) continue;
+        const antes = previos.get(v.num) || [];
+        if (antes.some(([a, b]) => Math.hypot(a - x, b - y) < 26 * u)) continue;
+        ctx.font = fuente(px, 700);
+        const w = ctx.measureText(v.num).width / 2 + 0.45 * u, h = px * ESC_T * 0.78;
+        const c = [x - w - 0.2 * u, y - h - 0.2 * u, x + w + 0.2 * u, y + h + 0.2 * u];
+        if (!dentroMapa(c) || choca(c)) continue;
+        ocupado.push(c); todos.push([x, y]); previos.set(v.num, [...antes, [x, y]]);
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(x - w, y - h, w * 2, h * 2);
+        ctx.strokeStyle = VIAS[cl][0]; ctx.lineWidth = 0.12 * u; ctx.strokeRect(x - w, y - h, w * 2, h * 2);
+        ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#1f2937"; ctx.fillText(v.num, x, y);
+      }
+  }
   if (prep.saludComp) {
     const r = Math.max(0.7 * u, o.puntos.tam * u * 0.13);
     for (const con of [true, false]) {
@@ -730,8 +763,32 @@ function trazarAnillos(ctx, anillos, pr, cerrar, tol = 0.6, abierta = false) {
       if ((x - px) * (x - px) + (y - py) * (y - py) < t2) continue;
       ctx.lineTo(x, y); px = x; py = y;
     }
-    if (cerrar) ctx.closePath(); else if (!abierta) ctx.lineTo(x0, y0);
+    if (cerrar || !abierta) ctx.lineTo(x0, y0); // closePath() es muy lento en trazos con miles de anillos
   }
+}
+/* Red Nacional de Caminos, por clase: [color, grosor en unidades de diseño, texto de la leyenda] */
+const VIAS = [
+  ["#c2410c", 0.34, "Carretera de cuota"],
+  ["#e07b28", 0.26, "Carretera federal libre"],
+  ["#d9a441", 0.17, "Carretera estatal, municipal u otra"],
+  ["#a8a29e", 0.13, "Vialidad urbana principal"],
+  ["#d9a441", 0.1, "Enlace"],
+  ["#92735a", 0.07, "Camino"],
+];
+function viasVisibles(g, o, bbox, nacional) {
+  const r = o.ref || {}, R = g.rnc;
+  if (!R || (!r.caminos && (!r.carreteras || r.carreteras === "no"))) return [];
+  const clases = new Set([...(r.carreteras === "principales" ? [0, 1] : r.carreteras === "todas" ? (nacional ? [0, 1, 2] : [0, 1, 2, 3, 4]) : []), ...(r.caminos ? [5] : [])]);
+  const [a, b, c, d] = bbox;
+  const ve = (v) => {
+    if (!v.bb) { let x0 = 180, y0 = 90, x1 = -180, y1 = -90; for (const l of v.lineas) for (const [x, y] of l) { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; } v.bb = [x0, y0, x1, y1]; }
+    const mx = (c - a) * 0.6, my = (d - b) * 0.6; // margen: el marco puede mostrar más que el área
+    return v.bb[2] >= a - mx && v.bb[0] <= c + mx && v.bb[3] >= b - my && v.bb[1] <= d + my;
+  };
+  const out = [];
+  for (const v of R.nac || []) if (clases.has(v.clase) && !R.ent?.has(v.ent) && ve(v)) out.push(v);
+  for (const l of R.ent?.values() || []) for (const v of l) if (clases.has(v.clase) && ve(v)) out.push(v);
+  return out;
 }
 function trazarLineas(ctx, features, pr) {
   ctx.beginPath();
@@ -1067,14 +1124,16 @@ export function seccionesLeyenda(g, o, prep, conTextos = false) {
     if (mz.det) {
       if (d.manzanas && d.manzanas !== "no") extra.push({ color: "#d6cdbf", texto: "Manzanas" });
       if (d.calles && d.calles !== "no") extra.push({ linea: "#7a6e63", grosor: 2, texto: d.calles === "todas" ? "Calles y vialidades principales" : "Vialidades principales" });
-      if (d.carreteras) { extra.push({ linea: "#c2410c", grosor: 2.5, texto: "Carreteras (INEGI)" }); extra.push({ linea: "#92735a", grosor: 1.5, texto: "Caminos y terracerías" }); }
+      if (d.ferreas) extra.push({ linea: "#1f2937", grosor: 1.5, texto: "Vías férreas" });
       if (d.agua) extra.push({ linea: "#6fa8d0", grosor: 2, texto: "Corrientes y cuerpos de agua (INEGI)" });
     }
   }
   if (g.ref && o.ref) {
-    if (o.ref.carreteras === "principales" || o.ref.carreteras === "todas") extra.push({ linea: "#d9622b", grosor: 3, casco: true, texto: o.ref.carreteras === "todas" ? "Carreteras" : "Carreteras principales" });
     if (o.ref.agua) extra.push({ linea: "#7fb3d5", grosor: 2.5, texto: "Ríos y cuerpos de agua" });
   }
+  // solo los tipos de vía que de verdad aparecen en el encuadre
+  const clasesVia = new Set(viasVisibles(g, o, aplicarVista(prep.bbox, o.vista), prep.nacional).map((v) => v.clase));
+  if (clasesVia.size) sec.push({ titulo: "Red Nacional de Caminos", items: [0, 1, 2, 3, 5].filter((c) => clasesVia.has(c)).map((c) => ({ linea: VIAS[c][0], grosor: Math.max(1.2, VIAS[c][1] * 11), texto: VIAS[c][2] })) });
   if (prep.saludComp) {
     if (o.det.salud === "comparar") {
       const sin = prep.saludComp.filter((x) => !x.con).length;
@@ -1134,7 +1193,7 @@ function notasTexto(g, o, prep) {
   if (!prep.nacional && ents.length > 1 && ents.length <= 12) out.push([`Entidades: ${ents.join(", ")}`, false]);
   if (g.filtrosTexto) out.push([`Filtros: ${g.filtrosTexto}`, false]);
   if (o.notas) out.push([o.notas, false]);
-  const ne = o.ref && (o.ref.agua || (o.ref.carreteras && o.ref.carreteras !== "no")) ? "; Natural Earth (carreteras y agua)" : "";
+  const ne = `${viasVisibles(g, o, aplicarVista(prep.bbox, o.vista), prep.nacional).length ? "; INEGI, SICT e IMT, Red Nacional de Caminos 2026" : ""}${o.ref?.agua ? "; Natural Earth (ríos y lagos)" : ""}`;
   if (prep.saludComp && o.det.salud === "comparar") out.push([`Comparación: servicios de salud del Marco Geoestadístico contra unidades CLUES del filtro, a ${o.det.radio || 300} m en línea recta.`, false]);
   out.push([`Fuente: DGIS, Catálogo CLUES (corte ${g.corte}); INEGI, Marco Geoestadístico Integrado, Encuesta Intercensal 2025${ne}. SRC: EPSG:4326 – WGS 84.`, false]);
   return out;

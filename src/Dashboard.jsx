@@ -858,7 +858,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             </div>
             <p className="border-t border-neutral-100 px-4 py-2 text-[11px] text-neutral-500 sm:px-5">
               {zona ? `${fmtN(enZona.length)} puntos en la zona mostrada` : "Sin puntos: toca «Ver CLUES en esta zona»"}{cuenta.sinCoord ? ` · ${fmtN(cuenta.sinCoord)} unidades sin ubicación confiable (fuera de su entidad o sin coordenadas) aparecen solo en la lista` : ""}. Límites: Marco Geoestadístico INEGI 2025.
-              {tilesOk === false && " Mapa base INEGI: límites, localidades, manzanas y calles del Marco Geoestadístico 2025 (al acercarte); carreteras y lagos de Natural Earth."}
+              {tilesOk === false && " Mapa base INEGI: límites, localidades, manzanas y calles del Marco Geoestadístico 2025 (al acercarte); carreteras y caminos de la Red Nacional de Caminos 2026; lagos y ríos de Natural Earth."}
             </p>
           </section>
 
