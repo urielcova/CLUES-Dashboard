@@ -1,6 +1,6 @@
 import WORKER_SRC from "./catalogo.worker.js";
 import { C } from "./instituciones";
-import { parseHorario } from "./util";
+import { fold, parseHorario } from "./util";
 
 /* Decodifica la base empaquetada (gzip + base64) → arreglo de registros con las columnas originales */
 // Los bloques de datos pueden venir en <script type="text/plain" id="..."> (versión HTML: no se analizan como JS)
@@ -109,6 +109,15 @@ export const municipiosGeo = () =>
       geometry: { type: "MultiPolygon", coordinates: decodeRings(r, Mg.q) },
     })),
   })));
+
+/* Población (Censo 2020, INEGI) para tasas: mun = CVEGEO → habitantes (null = sin dato), ent = nombre sin acentos → habitantes */
+let _pob = null;
+export const poblacion = () =>
+  (_pob ??= gunzipB64(blob("d-pob")).then((P) => ({
+    mun: new Map(Object.entries(P.p)),
+    ent: new Map(Object.entries(P.e).map(([k, n]) => [fold(ENT_NOMBRES[+k - 1]), n])),
+    total: Object.values(P.e).reduce((s, n) => s + n, 0),
+  })).catch((e) => { _pob = null; throw e; }));
 
 /* Marco Geoestadístico Integrado, Encuesta Intercensal 2025 (INEGI): capas que se cargan solo al pedirlas */
 let _mLoc = null, _mRur = null;

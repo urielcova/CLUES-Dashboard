@@ -132,7 +132,7 @@ export function CatalogoPanel({ catalogo, data, onAplicar, onVolverPublicado, on
           <section className="rounded-2xl border border-neutral-200 p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wide text-dorado">En uso</p>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-doradoOscuro">En uso</p>
                 <p className="text-base font-bold text-neutral-900">Corte {catalogo.corte || "—"} · {fmtN(data.length)} unidades</p>
                 <p className="text-xs text-neutral-500">
                   {catalogo.archivo}
@@ -168,7 +168,7 @@ export function CatalogoPanel({ catalogo, data, onAplicar, onVolverPublicado, on
                 className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-8 text-center transition"
                 style={{ borderColor: arrastrando ? C.guinda : "#d6c7b4", background: arrastrando ? "#fbf3ef" : "#fcfaf7" }}
               >
-                <span className="grid h-12 w-12 place-items-center rounded-full text-white" style={{ background: C.dorado }}><UploadCloud style={{ width: 24, height: 24 }} /></span>
+                <span className="grid h-12 w-12 place-items-center rounded-full text-tinta" style={{ background: C.dorado }}><UploadCloud style={{ width: 24, height: 24 }} /></span>
                 <span className="text-sm font-bold text-neutral-900">{arrastrando ? "Suelta el archivo aquí" : "Arrastra aquí el catálogo nuevo o haz clic para elegirlo"}</span>
                 <span className="text-xs text-neutral-500">ESTABLECIMIENTO_SALUD_AAAAMM.xlsx · descárgalo de la DGIS</span>
               </button>
@@ -204,7 +204,7 @@ export function CatalogoPanel({ catalogo, data, onAplicar, onVolverPublicado, on
               <div className="rounded-2xl border-2 p-4" style={{ borderColor: C.dorado }}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-dorado">Archivo nuevo</p>
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-doradoOscuro">Archivo nuevo</p>
                     <p className="text-base font-bold text-neutral-900">Corte {res.meta.corte || "sin fecha en el nombre"} · {fmtN(res.meta.total)} unidades</p>
                     <p className="text-xs text-neutral-500">{res.meta.archivo} · procesado en {res.segundos} s</p>
                   </div>

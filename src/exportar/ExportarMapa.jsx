@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Copy, Download, ImageDown, Loader2, Plus, Search, Star, Trash2, X, ArrowUp, Minus, Maximize, Move, Images, Upload, Layers, Palette, Activity, MapPinned } from "lucide-react";
 import { C, NIVEL_COLOR } from "../instituciones";
-import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, cargarDetalles, entidadesGeo, marcoAgeb, marcoEntidad, marcoLocalidades, marcoMunDetalle, marcoRurales, municipiosGeo, rncEntidad, rncNacional } from "../datos";
+import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, cargarDetalles, entidadesGeo, marcoAgeb, marcoEntidad, marcoLocalidades, marcoMunDetalle, marcoRurales, municipiosGeo, poblacion, rncEntidad, rncNacional } from "../datos";
 import { fmtN, fold, guardarArchivo, titleCase } from "../util";
 import { FORMATOS, FUENTES, aplicarVista, claveMun, componer, fuentePorId, preparar, seccionesLeyenda } from "./componer";
 import { crearZip } from "./zip";
@@ -97,7 +97,7 @@ function Seccion({ id, titulo, abierta = false, onToggle, children }) {
     </details>
   );
 }
-const Etq = ({ children }) => <span className="mb-1 block text-[11px] font-bold uppercase tracking-[0.08em] text-neutral-500">{children}</span>;
+const Etq = ({ children }) => <span className="mb-1 block text-[13px] font-semibold text-neutral-700">{children}</span>;
 function Opciones({ value, onChange, opciones }) {
   return (
     <div className="flex flex-wrap gap-1.5" role="radiogroup">
@@ -152,6 +152,10 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
   const necesitaRef = o.ref.agua;
   const [ref, setRef] = useState(null);
   useEffect(() => { if (activa && necesitaRef && !ref) capaReferencia().then(setRef); }, [activa, necesitaRef, ref]);
+
+  const [pob, setPob] = useState(null);
+  const pideTasa = o.municipios === "concentracion" && o.medida === "tasa";
+  useEffect(() => { if (activa && pideTasa && !pob) poblacion().then(setPob).catch(() => aviso("No se pudo cargar la población (¿sin internet?)")); }, [activa, pideTasa, pob]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Marco Geoestadístico (INEGI): localidades, localidades rurales y AGEB, solo si se piden
   const [mLoc, setMLoc] = useState(null);
@@ -262,7 +266,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
 
   // Títulos automáticos
   const ents = useMemo(() => [...new Set(filtrados.map((u) => u.ENTIDAD))], [filtrados]);
-  const que = o.municipios === "jurisdiccion" ? "Jurisdicciones sanitarias y establecimientos de salud" : o.municipios === "concentracion" ? "Concentración de establecimientos de salud" : o.calor.ver ? "Densidad de establecimientos de salud" : "Establecimientos de salud";
+  const que = o.municipios === "jurisdiccion" ? "Jurisdicciones sanitarias y establecimientos de salud" : pideTasa ? "Establecimientos de salud por cada 10 mil habitantes" : o.municipios === "concentracion" ? "Concentración de establecimientos de salud" : o.calor.ver ? "Densidad de establecimientos de salud" : "Establecimientos de salud";
   const tituloPara = (lugar) => (o.titulo === null ? `${que} · ${lugar}` : `${o.titulo} · ${lugar}`);
   const subtituloPara = (n) => o.subtitulo ?? `${fmtN(n)} unidades en operación${filtrosTexto ? ` · ${filtrosTexto}` : ""} · CLUES, corte ${corte}`;
   const lugarActual = selMun.length === 1 ? `${titleCase(selMun[0].split("||")[1])}, ${titleCase(selMun[0].split("||")[0])}` : selEnt.length === 1 ? titleCase(selEnt[0]) : selEnt.length > 1 ? `${selEnt.length} entidades` : "México";
@@ -282,8 +286,8 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
   const opc = useMemo(() => ({ ...o, ref: { ...o.ref, caminos: o.ref.caminos && usaDetalle }, titulo: o.titulo ?? tituloAuto, subtitulo: o.subtitulo ?? subtituloAuto, vista }), [o, tituloAuto, subtituloAuto, vista, usaDetalle]);
 
   const g = useMemo(
-    () => (geo ? { ...geo, unidades: filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc } : null),
-    [geo, filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc]
+    () => (geo ? { ...geo, unidades: filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc, pob } : null),
+    [geo, filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc, pob]
   );
   const claves = [o.encuadre, o.municipios, o.medida, o.metodo, o.clases, o.paleta, o.paletaCat, o.soloSeleccion, o.invertir, o.paletaPersonal, o.contornoJur.ver, o.det.salud, o.det.radio, o.contorno.modo];
   const prep = useMemo(() => (g ? preparar(g, opc) : null), [g, ...claves]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -518,6 +522,12 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
             </label>
           </div>
           <div><Etq>Colorear municipios</Etq><Opciones value={o.municipios} onChange={(v) => cambia("municipios", v)} opciones={[["ninguno", "No"], ["concentracion", "Concentración"], ["jurisdiccion", "Jurisdicciones"]]} /></div>
+          {o.municipios === "concentracion" && (
+            <div><Etq>Qué se compara</Etq><Opciones value={o.medida} onChange={(v) => cambia("medida", v)} opciones={[["conteo", "Número de unidades"], ["tasa", "Por 10 mil habitantes"], ["densidad", "Por 1,000 km²"]]} />
+              {o.medida === "conteo" && <p className="mt-1.5 text-xs leading-snug text-neutral-600">El número de unidades resalta los municipios más poblados. Para comparar cobertura, usa «Por 10 mil habitantes».</p>}
+              {o.medida === "tasa" && <p className="mt-1.5 text-xs leading-snug text-neutral-600">Población del Censo 2020 (INEGI). En municipios con poca población, una sola unidad eleva mucho la tasa.</p>}
+            </div>
+          )}
           <Interruptor checked={o.puntos.ver} onChange={(v) => cambiaEn("puntos", "ver", v)}>Mostrar las unidades como puntos</Interruptor>
         </div>
 
@@ -551,7 +561,6 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
           {o.municipios === "ninguno" && <p className="text-xs text-neutral-600">Elige «Concentración» o «Jurisdicciones» en «Lo básico» para colorear los municipios.</p>}
           {o.municipios === "concentracion" && (
             <>
-              <div><Etq>Medida</Etq><Opciones value={o.medida} onChange={(v) => cambia("medida", v)} opciones={[["conteo", "Número de unidades"], ["densidad", "Unidades por 1,000 km²"]]} /></div>
               <label className="block"><Etq>Clasificación</Etq>
                 <select value={o.metodo} onChange={(e) => cambia("metodo", e.target.value)} className={inputCls}>{METODOS.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</select>
               </label>

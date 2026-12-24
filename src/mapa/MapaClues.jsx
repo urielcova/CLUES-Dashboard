@@ -4,7 +4,7 @@ import { C, OSM_TILES, instInfo } from "../instituciones";
 import { ZOOM_SIN_GRUPOS, crearCapaPuntos } from "./capaPuntos";
 import { crearCapaMarco } from "./capaMarco";
 import { ICO_EXPAND, ICO_GMAPS, ICO_LOCATE, makePin, popupHtml, popupOpts } from "./leaflet";
-import { esc, fmtN, fold, titleCase } from "../util";
+import { esc, fmtN, fold, titleCase, normEntidad } from "../util";
 
 export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, pickMode, onPick, entidades = [], municipios = [], onTilesStatus, tilesOk, onDetalle, onMapReady, onLocate, ampliado, onAmpliar, onPopup, sombra, puntosZona = [], geoKey = "", onVista, visible = true }) {
   const [entFC, setEntFC] = useState(null);
@@ -223,7 +223,18 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     const lbl = (lat, lng, txt, cls) =>
       L.marker([lat, lng], { pane: "etiquetas", interactive: false, keyboard: false, icon: L.divIcon({ className: "", html: `<span class="${cls}">${esc(txt)}</span>`, iconSize: [0, 0] }) }).addTo(etiquetas);
     if (zoom < 7) {
-      ENT_CENTROS.forEach(([la, lo], i) => lbl(la, lo, titleCase(ENT_NOMBRES[i]), "clues-lbl clues-lbl-ent"));
+      // nombre corto; si dos chocan queda la entidad más extensa (las demás aparecen al acercarse)
+      const area = (i) => { const c = lyr.current.cajasEnt?.[i]; return c ? (c[3] - c[1]) * (c[4] - c[2]) : 0; };
+      const puestas = [];
+      for (const i of ENT_CENTROS.map((_, k) => k).sort((a, b) => area(b) - area(a))) {
+        const [la, lo] = ENT_CENTROS[i];
+        const txt = ENT_NOMBRES[i] === "MEXICO" ? "Edo. de México" : titleCase(normEntidad(ENT_NOMBRES[i]));
+        const p = map.project([la, lo], zoom), w = txt.length * 3.7 + 5, h = 9;
+        const r = [p.x - w, p.y - h, p.x + w, p.y + h];
+        if (puestas.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) continue;
+        puestas.push(r);
+        lbl(la, lo, txt, "clues-lbl clues-lbl-ent");
+      }
     } else if (localidades && zoom < 8) { // desde zoom 8 los nombres los dibuja el mapa base INEGI (capaMarco)
       // Localidades (centro de sus unidades CLUES verificadas), por importancia y sin encimarse
       const minUnidades = zoom < 8 ? 25 : zoom < 9 ? 8 : zoom < 10 ? 3 : zoom < 11 ? 2 : 1;
@@ -245,7 +256,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [L, tilesOk, zoom, vista, localidades, setEntF]);
+  }, [L, tilesOk, zoom, vista, localidades, setEntF, entFC]);
   useEffect(() => { if (verMunicipios && !munFC) municipiosGeo().then(setMunFC); }, [verMunicipios, munFC]);
 
   // Sombreado fuera del área filtrada: un polígono del mundo con "huecos" en la zona seleccionada
@@ -405,5 +416,5 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
   // Cursor de selección
   useEffect(() => { if (mapRef.current) mapRef.current.getContainer().style.cursor = pickMode ? "crosshair" : ""; }, [pickMode]);
 
-  return <div ref={elRef} className="h-full w-full" style={{ background: "#cddfe8" }} />;
+  return <div ref={elRef} role="region" aria-label="Mapa de establecimientos de salud. Usa las flechas para moverte y + o − para acercar; los mismos datos están en la pestaña Lista." className="h-full w-full" style={{ background: "#cddfe8" }} />;
 }

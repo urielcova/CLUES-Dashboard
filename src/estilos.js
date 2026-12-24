@@ -30,7 +30,7 @@ export const CUSTOM_CSS = `
 .clues-root .leaflet-control-layers-expanded{padding:8px 12px 8px 8px}
 .clues-root .leaflet-control-scale-line{border-color:#6B1C35;color:#6B1C35;background:rgba(255,255,255,.8);font-size:10.5px}
 .clues-lbl{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-family:Montserrat,system-ui,sans-serif;pointer-events:none;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff}
-.clues-lbl-ent{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#7a6a5e}
+.clues-lbl-ent{font-size:12px;font-weight:700;color:#5d5048}
 .clues-lbl-mun{font-size:10.5px;font-weight:600;color:#6b5d52}
 .clues-lbl-ciudad{font-size:12.5px;font-weight:700;color:#3f3530}
 .clues-lbl-loc{font-size:10.5px;font-weight:600;color:#5d5048}
@@ -42,6 +42,11 @@ export const CUSTOM_CSS = `
 @keyframes cluesFadeIn{from{opacity:0}to{opacity:1}}
 @keyframes cluesUp{from{transform:translateY(24px);opacity:.4}to{transform:none;opacity:1}}
 .clues-root select,.clues-root input{font-size:16px}
+/* Foco de teclado visible en todos los controles; sobre el panel guinda, en dorado */
+.clues-root :is(button,a,summary,select,input,[tabindex]):focus-visible{outline:2px solid #9F2241;outline-offset:2px}
+.clues-oscuro :is(button,summary,input):focus-visible{outline-color:#E9CF9F}
+.clues-root ::selection{background:#E9CF9F;color:#3B0F1D}
+@media (prefers-reduced-motion:reduce){.clues-root *,.clues-root *::before,.clues-root *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 /* Pantallas muy angostas (celulares plegables cerrados, 280–359 px): todo un poco más compacto */
 @media (max-width:359px){html{font-size:14.5px}.clues-root select,.clues-root input{font-size:16px}}
 @media (min-width:640px){.clues-root select,.clues-root input{font-size:14px}}

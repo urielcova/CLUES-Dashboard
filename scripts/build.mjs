@@ -63,7 +63,7 @@ const sustituir = (t, buscar, poner) => {
 };
 
 // 3) Cargador: la versión de caché es la huella del código y los datos, así cambia sola
-const datos = { "d-base": "catalogo.json", "d-ent": "entidades.json", "d-mun": "municipios.json", "d-ref": "referencia.json", "d-detalles": "detalles.json", "w-xlsx-gz": "xlsx.js", "r-nac": "rnc/nacional.json" };
+const datos = { "d-base": "catalogo.json", "d-ent": "entidades.json", "d-mun": "municipios.json", "d-ref": "referencia.json", "d-detalles": "detalles.json", "d-pob": "poblacion.json", "w-xlsx-gz": "xlsx.js", "r-nac": "rnc/nacional.json" };
 const gz = Object.fromEntries(Object.entries(datos).map(([id, f]) => [id, readFileSync(ruta("datos", f + ".gz"))]));
 const huella = createHash("sha256");
 for (const b of [appJs, leafletJs, ...Object.values(gz)]) huella.update(b);

@@ -29,6 +29,8 @@ Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (
 | `scripts/marco/codificar.py` | Convierte los SHAPE del Marco Geoestadístico al formato del tablero (pasos en el propio archivo) |
 | `datos/rnc/` | Red Nacional de Caminos 2026: red nacional ligera (`nacional`) y detalle por entidad con enlaces y caminos (`ent/NN`) |
 | `scripts/rnc/codificar.py` | Convierte el GeoPackage de la RNC al formato del tablero (liga de descarga y uso en el propio archivo) |
+| `datos/poblacion.json.gz` | Población municipal del Censo 2020, para las tasas por 10 mil habitantes (los municipios creados después se reconstruyen por localidad) |
+| `scripts/poblacion/codificar.py` | Genera la población municipal a partir del ITER 2020 (liga de descarga y uso en el propio archivo) |
 | `scripts/build.mjs` | Compilación |
 | `index.html`, `app.js`, `leaflet.js` | **Generados** por la compilación; GitHub Pages los publica desde la raíz |
 
@@ -49,6 +51,7 @@ npm run serve     # http://localhost:8080
 ## Fuentes
 - DGIS, Catálogo CLUES (Secretaría de Salud).
 - INEGI, Marco Geoestadístico Integrado, Encuesta Intercensal 2025 (límites estatales y municipales, localidades y AGEB).
+- INEGI, Censo de Población y Vivienda 2020 (población municipal).
 - INEGI, SICT e IMT, Red Nacional de Caminos 2026 (carreteras, enlaces y caminos).
 - Natural Earth (ríos y lagos a escala nacional).
 - © colaboradores de OpenStreetMap; CARTO.

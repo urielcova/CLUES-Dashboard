@@ -102,24 +102,28 @@ export function preparar(g, o) {
   let tituloMun = "";
   if (o.municipios === "concentracion") {
     const valor = new Map();
+    const tasa = o.medida === "tasa" && !!g.pob; // por cada 10 mil habitantes; NaN = municipio sin dato de población
+    const continua = tasa || o.medida === "densidad";
     for (const f of munsEstudio) {
       const k = claveMun(f.properties.ent, f.properties.mun);
       const n = conteo.get(k) || 0;
-      valor.set(k, o.medida === "densidad" ? (n ? (n / Math.max(areaKm2(f), 1)) * 1000 : 0) : n);
+      const hab = tasa ? g.pob.mun.get(f.properties.key) : 0;
+      valor.set(k, tasa ? (hab ? (n / hab) * 10000 : NaN) : o.medida === "densidad" ? (n ? (n / Math.max(areaKm2(f), 1)) * 1000 : 0) : n);
     }
     const positivos = [...valor.values()].filter((v) => v > 0);
     const cortes = clasificar(positivos, o.clases, o.metodo);
     const colores = rampa(paletaSec(o.paleta, o.paletaPersonal, o.invertir).c, Math.max(1, cortes.length - 1));
-    for (const [k, v] of valor) relleno.set(k, v > 0 && cortes.length ? colores[claseDe(v, cortes)] : "#f2f2f2");
-    const dec = o.medida === "densidad" ? (cortes[cortes.length - 1] < 10 ? 2 : 1) : 0;
+    for (const [k, v] of valor) relleno.set(k, Number.isNaN(v) ? "#c9c9c9" : v > 0 && cortes.length ? colores[claseDe(v, cortes)] : "#f2f2f2");
+    const dec = continua ? (cortes[cortes.length - 1] < 10 ? 2 : 1) : 0;
     const fmt = (x) => x.toLocaleString("es-MX", { maximumFractionDigits: dec, minimumFractionDigits: dec });
     for (let i = 0; i < cortes.length - 1; i++) {
-      const lo = i === 0 ? cortes[0] : o.medida === "densidad" ? cortes[i] : Math.floor(cortes[i]) + 1;
+      const lo = i === 0 ? cortes[0] : continua ? cortes[i] : Math.floor(cortes[i]) + 1;
       const hi = cortes[i + 1];
       leyendaMun.push({ color: colores[i], texto: lo >= hi ? fmt(hi) : `${fmt(lo)} – ${fmt(hi)}` });
     }
-    if (positivos.length < valor.size) leyendaMun.push({ color: "#f2f2f2", texto: "Sin unidades", borde: true });
-    tituloMun = o.medida === "densidad" ? "Unidades por 1,000 km²" : "Unidades por municipio";
+    if ([...valor.values()].some((v) => v === 0)) leyendaMun.push({ color: "#f2f2f2", texto: "Sin unidades", borde: true });
+    if ([...valor.values()].some(Number.isNaN)) leyendaMun.push({ color: "#c9c9c9", texto: "Sin dato de población" });
+    tituloMun = tasa ? "Unidades por cada 10 mil habitantes" : o.medida === "densidad" ? "Unidades por 1,000 km²" : "Unidades por municipio";
   }
   const jurs = [];
   if (o.municipios === "jurisdiccion") {
@@ -763,6 +767,7 @@ function trazarAnillos(ctx, anillos, pr, cerrar, tol = 0.6, abierta = false) {
       if ((x - px) * (x - px) + (y - py) * (y - py) < t2) continue;
       ctx.lineTo(x, y); px = x; py = y;
     }
+    if (abierta && !cerrar) { const f = pr(r[r.length - 1][0], r[r.length - 1][1]); if (f[0] !== px || f[1] !== py) ctx.lineTo(f[0], f[1]); } // el extremo siempre: si no, los tramos cortos dejan huecos
     if (cerrar || !abierta) ctx.lineTo(x0, y0); // closePath() es muy lento en trazos con miles de anillos
   }
 }
@@ -1195,7 +1200,7 @@ function notasTexto(g, o, prep) {
   if (o.notas) out.push([o.notas, false]);
   const ne = `${viasVisibles(g, o, aplicarVista(prep.bbox, o.vista), prep.nacional).length ? "; INEGI, SICT e IMT, Red Nacional de Caminos 2026" : ""}${o.ref?.agua ? "; Natural Earth (ríos y lagos)" : ""}`;
   if (prep.saludComp && o.det.salud === "comparar") out.push([`Comparación: servicios de salud del Marco Geoestadístico contra unidades CLUES del filtro, a ${o.det.radio || 300} m en línea recta.`, false]);
-  out.push([`Fuente: DGIS, Catálogo CLUES (corte ${g.corte}); INEGI, Marco Geoestadístico Integrado, Encuesta Intercensal 2025${ne}. SRC: EPSG:4326 – WGS 84.`, false]);
+  out.push([`Fuente: DGIS, Catálogo CLUES (corte ${g.corte}); INEGI, Marco Geoestadístico Integrado, Encuesta Intercensal 2025${o.municipios === "concentracion" && o.medida === "tasa" && g.pob ? "; INEGI, Censo de Población y Vivienda 2020 (población)" : ""}${ne}. SRC: EPSG:4326 – WGS 84.`, false]);
   return out;
 }
 

@@ -138,6 +138,8 @@ export function crearCapaMarco(L, entidadesVisibles) {
             if (Math.abs(x - lx) < tol && Math.abs(y - ly) < tol) continue;
             ctx.lineTo(x * k - ox, y * k - oy); lx = x; ly = y;
           }
+          const u = p.length - 2;
+          if (!cerrar && (p[u] !== lx || p[u + 1] !== ly)) ctx.lineTo(p[u] * k - ox, p[u + 1] * k - oy); // el extremo siempre: si no, los tramos cortos dejan huecos
           if (cerrar) ctx.lineTo(p[0] * k - ox, p[1] * k - oy); // closePath() es muy lento en trazos con miles de anillos
         }
       };

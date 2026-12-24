@@ -1,0 +1,187 @@
+import { useEffect, useMemo, useState } from "react";
+import { ChevronRight, Database, MapPinOff, Presentation, UploadCloud } from "lucide-react";
+import { CALIDAD, municipiosGeo, poblacion } from "../datos";
+import { C, NivelIcono } from "../instituciones";
+import { NIVELES } from "../mapa/capaPuntos";
+import { fmtN, fold, titleCase } from "../util";
+
+const fmt1 = (x) => x.toLocaleString("es-MX", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const pct = (n, total) => (!total ? "0%" : n && n / total < 0.001 ? "<0.1%" : `${((n / total) * 100).toLocaleString("es-MX", { maximumFractionDigits: 1 })}%`);
+
+const nomEnt = (e) => (e === "MEXICO" ? "Estado de México" : titleCase(e)); // para no confundirlo con el país
+
+const Panel = ({ titulo, extra, children }) => (
+  <section className="min-w-0 rounded-xl border border-neutral-200 bg-white p-4 sm:p-5">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <h2 className="text-[15px] font-bold text-neutral-900">{titulo}</h2>
+      {extra}
+    </div>
+    {children}
+  </section>
+);
+
+/* Barra con nombre y valor a la vista; al tocarla se agrega o quita ese filtro */
+function Fila({ nombre, valor, detalle, ancho, referencia, activa, atenuada, onClick }) {
+  return (
+    <li>
+      <button type="button" onClick={onClick} aria-pressed={activa} className={`block w-full rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-neutral-100 ${activa ? "bg-guinda/[0.07]" : ""}`}>
+        <span className="flex items-baseline gap-3 text-[13px] leading-snug">
+          <span className={`min-w-0 flex-1 ${activa ? "font-bold text-guindaDark" : "font-medium text-neutral-800"}`}>{nombre}</span>
+          <span className="shrink-0 font-bold tabular-nums text-neutral-900">{valor}</span>
+          <span className="w-[4.6rem] shrink-0 text-right text-xs tabular-nums text-neutral-600">{detalle}</span>
+        </span>
+        <span className="relative mt-1 block h-2 rounded-sm bg-neutral-100" aria-hidden="true">
+          <span className="absolute inset-y-0 left-0 rounded-sm" style={{ width: `${Math.max(ancho > 0 ? 0.6 : 0, ancho * 100)}%`, background: atenuada ? "#c9b3ba" : C.guinda }} />
+          {referencia != null && <span className="absolute -inset-y-0.5 w-0.5 bg-neutral-800" style={{ left: `${Math.min(100, referencia * 100)}%` }} />}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+export function Resumen({ filtrados, sinInst, sinLugar, cuenta, cuentaNivel, ambito, corte, corteLocal, selEnt, setSelEnt, selMun, setSelMun, selInst, setSelInst, selNiv, setSelNiv, onRevisar, onMapear, onCatalogo, tarjetaUbicacion }) {
+  const total = filtrados.length;
+  const alternar = (set) => (v) => set((a) => (a.includes(v) ? a.filter((x) => x !== v) : [...a, v]));
+  const [pob, setPob] = useState(null);
+  const [claveDe, setClaveDe] = useState(null); // "ENTIDAD||MUNICIPIO" sin acentos → CVEGEO
+  useEffect(() => {
+    let vivo = true;
+    Promise.all([poblacion(), municipiosGeo()])
+      .then(([p, m]) => { if (!vivo) return; setPob(p); setClaveDe(new Map(m.features.map((f) => [fold(`${f.properties.ent}||${f.properties.mun}`), f.properties.key]))); })
+      .catch(() => {}); // sin población: se muestran solo los conteos
+    return () => { vivo = false; };
+  }, []);
+
+  // ¿Quién las opera? (sin aplicar el propio filtro de institución, para poder comparar y sumar otras)
+  const [todasInst, setTodasInst] = useState(false);
+  const inst = useMemo(() => {
+    const m = new Map();
+    for (const u of sinInst) m.set(u["NOMBRE DE LA INSTITUCION"], (m.get(u["NOMBRE DE LA INSTITUCION"]) || 0) + 1);
+    return [...m].sort((a, b) => b[1] - a[1]);
+  }, [sinInst]);
+  const instVis = todasInst ? inst : inst.filter(([n], i) => i < 7 || selInst.includes(n));
+
+  // ¿Dónde están? Entidades; con entidades o municipios elegidos, sus municipios
+  const porMun = selEnt.length > 0 || selMun.length > 0;
+  const [orden, setOrden] = useState("unidades");
+  const [todosLug, setTodosLug] = useState(false);
+  useEffect(() => setTodosLug(false), [porMun]);
+  const lugares = useMemo(() => {
+    const m = new Map();
+    for (const u of sinLugar) {
+      const k = porMun ? `${u.ENTIDAD}||${u.MUNICIPIO}` : u.ENTIDAD;
+      m.set(k, (m.get(k) || 0) + 1);
+    }
+    return [...m].map(([k, n]) => {
+      const h = !pob ? null : porMun ? pob.mun.get(claveDe?.get(fold(k))) : pob.ent.get(fold(k));
+      return { k, n, tasa: h ? (n / h) * 10000 : null };
+    });
+  }, [sinLugar, porMun, pob, claveDe]);
+  const porTasa = orden === "tasa" && !!pob;
+  const listaLug = useMemo(() => [...lugares].sort((a, b) => (porTasa ? (b.tasa ?? -1) - (a.tasa ?? -1) : b.n - a.n) || a.k.localeCompare(b.k, "es")), [lugares, porTasa]);
+  const maxLug = Math.max(1e-9, ...listaLug.map((x) => (porTasa ? x.tasa || 0 : x.n)));
+  const selLug = porMun ? selMun : selEnt;
+  const lugVis = todosLug ? listaLug : listaLug.filter((x, i) => i < 10 || selLug.includes(x.k));
+  // Referencia: tasa de todas las entidades juntas, con los mismos filtros (solo al comparar entidades)
+  const media = porTasa && !porMun ? (lugares.reduce((s, x) => s + x.n, 0) / pob.total) * 10000 : null;
+
+  const conf = cuenta.q[0] + cuenta.q[3], rev = cuenta.q[1] + cuenta.q[2] + cuenta.q[6], sin = cuenta.q[4] + cuenta.q[5];
+  const btnVer = "-ml-2 mt-2 rounded-lg px-2 py-1.5 text-[13px] font-semibold text-guinda hover:bg-guinda/5";
+
+  return (
+    <div className="space-y-4">
+      <section className="rounded-xl border border-neutral-200 bg-white p-4 sm:p-5">
+        <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] md:gap-8">
+          <div>
+            <p className="text-[2.75rem] font-extrabold leading-none tracking-tight tabular-nums text-guindaDark" aria-live="polite">{fmtN(total)}</p>
+            <h1 className="mt-1.5 text-[15px] font-medium text-neutral-700">{total === 1 ? "establecimiento" : "establecimientos"} {ambito}</h1>
+            <button type="button" onClick={onCatalogo} className="mt-2 inline-flex items-center gap-1.5 rounded-lg py-1 text-[13px] font-semibold text-guinda hover:underline">
+              <Database style={{ width: 14, height: 14 }} /> Corte {corte}{corteLocal ? ", cargado aquí" : ""}
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Filtrar por nivel de atención">
+            {NIVELES.map((n) => {
+              const activo = selNiv.includes(n);
+              return (
+                <button key={n} type="button" onClick={() => alternar(setSelNiv)(n)} aria-pressed={activo}
+                  className={`min-w-0 rounded-lg border px-1.5 py-2.5 text-left transition-colors min-[360px]:px-2.5 sm:px-3 ${activo ? "border-guinda bg-guinda/[0.07]" : "border-neutral-200 hover:border-neutral-400"}`}>
+                  <span className="flex items-center gap-1 text-[11px] font-semibold text-neutral-700 min-[360px]:gap-1.5 min-[360px]:text-xs"><NivelIcono nivel={n} size={13} /> {titleCase(n)}</span>
+                  <span className="mt-1 block text-base font-bold tabular-nums min-[360px]:text-xl leading-tight text-neutral-900">{fmtN(cuentaNivel[n])}</span>
+                  <span className="block text-xs tabular-nums text-neutral-600">{pct(cuentaNivel[n], NIVELES.reduce((s, x) => s + cuentaNivel[x], 0))}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {total > 0 && (
+          <div className="mt-5 border-t border-neutral-200 pt-4">
+            <p className="text-[13px] text-neutral-700"><b className="text-neutral-900">{pct(conf, total)}</b> tiene ubicación verificada en el mapa</p>
+            <div className="mt-2 flex h-2 gap-0.5 overflow-hidden rounded-sm" aria-hidden="true">
+              {[[conf, "#0A8F84"], [rev, C.dorado], [sin, "#a3a3a3"]].map(([n, c]) => (n ? <span key={c} style={{ width: `${(n / total) * 100}%`, background: c }} /> : null))}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-700">
+              {[[conf, "#0A8F84", "verificadas", [0, 3]], [rev, C.dorado, "por revisar", [1, 2, 6]], [sin, "#a3a3a3", "sin ubicación confiable", [4, 5]]].map(([n, c, t, q]) => (
+                <span key={t} className="flex items-center gap-1.5" title={q.map((k) => `${CALIDAD[k].t}: ${fmtN(cuenta.q[k])}`).join("\n")}><span className="h-2.5 w-2.5 rounded-sm" style={{ background: c }} /><b className="tabular-nums text-neutral-900">{fmtN(n)}</b> {t}</span>
+              ))}
+              {sin > 0 && <button type="button" onClick={onRevisar} className="flex items-center gap-1 rounded-lg py-1 font-semibold text-guinda hover:underline"><MapPinOff style={{ width: 13, height: 13 }} /> Revisar las que no aparecen en el mapa</button>}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <div className="lg:hidden">{tarjetaUbicacion}</div>
+
+      {(inst.length > 0 || listaLug.length > 0) && (
+        <div className="grid gap-4 xl:grid-cols-2">
+          <Panel titulo="Quién las opera" extra={selInst.length > 0 && <button type="button" onClick={() => setSelInst([])} className="text-[13px] font-semibold text-guinda hover:underline">Quitar selección</button>}>
+            <ul className="-mx-2 space-y-0.5">
+              {instVis.map(([n, c]) => (
+                <Fila key={n} nombre={titleCase(n)} valor={fmtN(c)} detalle={pct(c, sinInst.length)} ancho={c / inst[0][1]} activa={selInst.includes(n)} atenuada={selInst.length > 0 && !selInst.includes(n)} onClick={() => alternar(setSelInst)(n)} />
+              ))}
+            </ul>
+            {inst.length > 7 && <button type="button" onClick={() => setTodasInst((v) => !v)} aria-expanded={todasInst} className={btnVer}>{todasInst ? "Ver menos" : `Ver las ${inst.length} instituciones`}</button>}
+          </Panel>
+
+          <Panel titulo={porMun ? "Dónde están, por municipio" : "Dónde están, por entidad"} extra={pob && (
+            <div className="flex rounded-lg border border-neutral-300 p-0.5 text-xs font-semibold" role="group" aria-label="Ordenar y comparar por">
+              {[["unidades", "Unidades"], ["tasa", "Por 10 mil hab."]].map(([k, t]) => (
+                <button key={k} type="button" aria-pressed={orden === k} onClick={() => setOrden(k)} className={`rounded-md px-2.5 py-1.5 ${orden === k ? "bg-guindaDark text-white" : "text-neutral-700 hover:bg-neutral-100"}`}>{t}</button>
+              ))}
+            </div>
+          )}>
+            <ul className="-mx-2 space-y-0.5">
+              {lugVis.map((x) => {
+                const [e, m] = x.k.split("||");
+                const v = porTasa ? x.tasa || 0 : x.n;
+                return (
+                  <Fila key={x.k} nombre={m ? `${titleCase(m)}${selEnt.length === 1 ? "" : `, ${nomEnt(e)}`}` : nomEnt(e)}
+                    valor={porTasa ? (x.tasa == null ? "Sin dato" : fmt1(x.tasa)) : fmtN(x.n)}
+                    detalle={porTasa ? `${fmtN(x.n)} unid.` : !pob ? "" : x.tasa == null ? "sin dato" : `${fmt1(x.tasa)} × 10 mil`}
+                    ancho={v / maxLug} referencia={media != null ? media / maxLug : null}
+                    activa={selLug.includes(x.k)} atenuada={selLug.length > 0 && !selLug.includes(x.k) && porMun && selMun.length > 0}
+                    onClick={() => (m ? alternar(setSelMun)(x.k) : alternar(setSelEnt)(e))} />
+                );
+              })}
+            </ul>
+            <div className="flex flex-wrap gap-x-5">
+              {listaLug.length > lugVis.length || todosLug ? <button type="button" onClick={() => setTodosLug((v) => !v)} aria-expanded={todosLug} className={btnVer}>{todosLug ? "Ver menos" : porMun ? `Ver los ${fmtN(listaLug.length)} municipios` : `Ver las ${listaLug.length} entidades`}</button> : null}
+              {porMun && <button type="button" onClick={() => { setSelMun([]); setSelEnt([]); }} className={btnVer}>Volver a todo el país</button>}
+            </div>
+            {pob && <p className="mt-2 text-xs leading-relaxed text-neutral-600">
+              {media != null && <>La línea oscura marca el promedio nacional: {fmt1(media)}. </>}
+              Unidades del filtro por cada 10 mil habitantes, con población del Censo 2020 (INEGI).{porTasa && porMun && " En municipios con poca población, una sola unidad eleva mucho la tasa."}
+            </p>}
+          </Panel>
+        </div>
+      )}
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        {[[onMapear, Presentation, "Crear un mapa para presentación con esta selección"], [onCatalogo, UploadCloud, "Cargar un catálogo nuevo de la DGIS y revisar los cambios"]].map(([f, Ic, t]) => (
+          <button key={t} type="button" onClick={f} className="flex items-center gap-2.5 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-left text-sm font-semibold text-guinda transition-colors hover:border-guinda/50 hover:bg-guinda/[0.03]">
+            <Ic className="shrink-0" style={{ width: 17, height: 17 }} /><span className="flex-1">{t}</span><ChevronRight style={{ width: 17, height: 17 }} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
