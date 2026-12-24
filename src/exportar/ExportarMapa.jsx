@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Copy, Download, ImageDown, Loader2, Plus, Search, Star, Trash2, X, ArrowUp, Minus, Maximize, Move, Images, Upload, Layers, Palette, Activity, MapPinned } from "lucide-react";
 import { C, NIVEL_COLOR } from "../instituciones";
-import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, cargarDetalles, entidadesGeo, marcoAgeb, marcoEntidad, marcoLocalidades, marcoMunDetalle, marcoRurales, municipiosGeo } from "../datos";
+import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, cargarDetalles, entidadesGeo, marcoAgeb, marcoEntidad, marcoLocalidades, marcoMunDetalle, marcoRurales, municipiosGeo, poblacion, rncEntidad, rncNacional } from "../datos";
 import { fmtN, fold, guardarArchivo, titleCase } from "../util";
 import { FORMATOS, FUENTES, aplicarVista, claveMun, componer, fuentePorId, preparar, seccionesLeyenda } from "./componer";
 import { crearZip } from "./zip";
@@ -46,9 +46,9 @@ const DEF = {
   tituloLeyenda: "Leyenda",
   paletaPersonal: ["#f7fbff", "#6baed6", "#08306b"],
   invertir: false,
-  ref: { carreteras: "no", agua: false, locPoligonos: "no", rurales: false, ageb: "no", localidades: false, localidadesN: 12, localidadesRurales: false },
+  ref: { carreteras: "no", caminos: false, numeros: true, grosorVias: 1, agua: false, locPoligonos: "no", rurales: false, ageb: "no", localidades: false, localidadesN: 12, localidadesRurales: false },
   contornoJur: { ver: false, color: "#111827", grosor: 3 },
-  det: { manzanas: "no", calles: "no", nombresCalles: false, agua: false, carreteras: false, salud: "no", radio: 300 },
+  det: { manzanas: "no", calles: "no", nombresCalles: false, agua: false, ferreas: false, salud: "no", radio: 300 },
   cobertura: { ver: false, km: 10, de: "todas", color: "#0284c7", opacidad: 0.3 },
   calor: { ver: false, radioKm: 15, paleta: "ylorrd", opacidad: 0.8, resolucion: 200 },
   logo: { pos: "sup-der", tam: 8 },
@@ -97,7 +97,7 @@ function Seccion({ id, titulo, abierta = false, onToggle, children }) {
     </details>
   );
 }
-const Etq = ({ children }) => <span className="mb-1 block text-[11px] font-bold uppercase tracking-[0.08em] text-neutral-500">{children}</span>;
+const Etq = ({ children }) => <span className="mb-1 block text-[13px] font-semibold text-neutral-700">{children}</span>;
 function Opciones({ value, onChange, opciones }) {
   return (
     <div className="flex flex-wrap gap-1.5" role="radiogroup">
@@ -149,16 +149,20 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
   const necesitaJur = o.municipios === "jurisdiccion" || o.etiquetas.jurisdicciones || o.contornoJur.ver;
 
   // Capas de referencia (se cargan solo si se piden)
-  const necesitaRef = o.ref.carreteras !== "no" || o.ref.agua;
+  const necesitaRef = o.ref.agua;
   const [ref, setRef] = useState(null);
   useEffect(() => { if (activa && necesitaRef && !ref) capaReferencia().then(setRef); }, [activa, necesitaRef, ref]);
+
+  const [pob, setPob] = useState(null);
+  const pideTasa = o.municipios === "concentracion" && o.medida === "tasa";
+  useEffect(() => { if (activa && pideTasa && !pob) poblacion().then(setPob).catch(() => aviso("No se pudo cargar la población (¿sin internet?)")); }, [activa, pideTasa, pob]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Marco Geoestadístico (INEGI): localidades, localidades rurales y AGEB, solo si se piden
   const [mLoc, setMLoc] = useState(null);
   const [mRur, setMRur] = useState(null);
   const [mAgeb, setMAgeb] = useState(() => new Map());
   const [cargandoMarco, setCargandoMarco] = useState(0);
-  const conCarga = (p) => { setCargandoMarco((n) => n + 1); return p.catch(() => aviso("No se pudo cargar una capa del Marco Geoestadístico (¿sin internet?)")).finally(() => setCargandoMarco((n) => n - 1)); };
+  const conCarga = (p) => { setCargandoMarco((n) => n + 1); return p.catch(() => aviso("No se pudo cargar una capa de INEGI (¿sin internet?)")).finally(() => setCargandoMarco((n) => n - 1)); };
   const pideLoc = o.ref.locPoligonos !== "no" || o.ref.localidades;
   useEffect(() => { if (activa && pideLoc && !mLoc) conCarga(marcoLocalidades().then(setMLoc)); }, [activa, pideLoc, mLoc]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (activa && o.ref.rurales && !mRur) conCarga(marcoRurales().then(setMRur)); }, [activa, o.ref.rurales, mRur]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -185,7 +189,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
   }, [usaDetalle, entsAgeb, munDetPorEnt]);
   // Detalle por entidad (manzanas, calles, servicios): solo para 1 a 3 entidades
   const [detPorEnt, setDetPorEnt] = useState(() => new Map()); // "NN|capa" → datos
-  const capasDet = [o.det.manzanas !== "no" && "manzanas", o.det.calles !== "no" || o.det.nombresCalles ? "calles" : null, o.det.agua || o.det.carreteras || o.det.salud !== "no" ? "servicios" : null].filter(Boolean);
+  const capasDet = [o.det.manzanas !== "no" && "manzanas", o.det.calles !== "no" || o.det.nombresCalles ? "calles" : null, o.det.agua || o.det.ferreas || o.det.salud !== "no" ? "servicios" : null].filter(Boolean);
   useEffect(() => {
     if (!activa || !usaDetalle) return;
     for (const e of entsAgeb) for (const c of capasDet) if (!detPorEnt.has(`${e}|${c}`)) conCarga(marcoEntidad(e, c).then((d) => setDetPorEnt((m) => new Map(m).set(`${e}|${c}`, d))));
@@ -195,6 +199,17 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
     return new Map(entsAgeb.map((e) => [e, Object.fromEntries(["manzanas", "calles", "servicios"].map((c) => [c, capasDet.includes(c) ? detPorEnt.get(`${e}|${c}`) : null]))]));
   }, [usaDetalle, entsAgeb, capasDet.join(), detPorEnt]); // eslint-disable-line react-hooks/exhaustive-deps
   const marco = useMemo(() => ({ loc: mLoc, rur: mRur, det, ageb: o.ref.ageb !== "no" ? new Map([...mAgeb].filter(([e]) => entsAgeb.includes(e))) : null }), [mLoc, mRur, mAgeb, entsAgeb, o.ref.ageb, det]);
+
+  // Red Nacional de Caminos: red nacional ligera y, con 1 a 3 entidades, su detalle (con enlaces y caminos)
+  const pideRnc = o.ref.carreteras !== "no" || (o.ref.caminos && usaDetalle);
+  const [rncNac, setRncNac] = useState(null);
+  const [rncEnt, setRncEnt] = useState(() => new Map());
+  useEffect(() => { if (activa && pideRnc && !rncNac) conCarga(rncNacional().then(setRncNac)); }, [activa, pideRnc, rncNac]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!activa || !pideRnc || !usaDetalle) return;
+    for (const e of entsAgeb) if (!rncEnt.has(e)) conCarga(rncEntidad(e).then((l) => setRncEnt((m) => new Map(m).set(e, l))));
+  }, [activa, pideRnc, usaDetalle, entsAgeb, rncEnt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rnc = useMemo(() => (pideRnc ? { nac: rncNac, ent: usaDetalle ? new Map([...rncEnt].filter(([e]) => entsAgeb.includes(e))) : null } : null), [pideRnc, rncNac, rncEnt, usaDetalle, entsAgeb]);
 
   // Logo propio (se recuerda en este navegador)
   const [logo, setLogo] = useState(null);
@@ -251,7 +266,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
 
   // Títulos automáticos
   const ents = useMemo(() => [...new Set(filtrados.map((u) => u.ENTIDAD))], [filtrados]);
-  const que = o.municipios === "jurisdiccion" ? "Jurisdicciones sanitarias y establecimientos de salud" : o.municipios === "concentracion" ? "Concentración de establecimientos de salud" : o.calor.ver ? "Densidad de establecimientos de salud" : "Establecimientos de salud";
+  const que = o.municipios === "jurisdiccion" ? "Jurisdicciones sanitarias y establecimientos de salud" : pideTasa ? "Establecimientos de salud por cada 10 mil habitantes" : o.municipios === "concentracion" ? "Concentración de establecimientos de salud" : o.calor.ver ? "Densidad de establecimientos de salud" : "Establecimientos de salud";
   const tituloPara = (lugar) => (o.titulo === null ? `${que} · ${lugar}` : `${o.titulo} · ${lugar}`);
   const subtituloPara = (n) => o.subtitulo ?? `${fmtN(n)} unidades en operación${filtrosTexto ? ` · ${filtrosTexto}` : ""} · CLUES, corte ${corte}`;
   const lugarActual = selMun.length === 1 ? `${titleCase(selMun[0].split("||")[1])}, ${titleCase(selMun[0].split("||")[0])}` : selEnt.length === 1 ? titleCase(selEnt[0]) : selEnt.length > 1 ? `${selEnt.length} entidades` : "México";
@@ -268,11 +283,11 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
     Promise.all([cargarFuente(fuentePorId(o.fuenteTitulos)), cargarFuente(fuentePorId(o.fuenteTexto))]).then(() => vivo && setFuentesV((v) => v + 1));
     return () => { vivo = false; };
   }, [o.fuenteTitulos, o.fuenteTexto]);
-  const opc = useMemo(() => ({ ...o, titulo: o.titulo ?? tituloAuto, subtitulo: o.subtitulo ?? subtituloAuto, vista }), [o, tituloAuto, subtituloAuto, vista]);
+  const opc = useMemo(() => ({ ...o, ref: { ...o.ref, caminos: o.ref.caminos && usaDetalle }, titulo: o.titulo ?? tituloAuto, subtitulo: o.subtitulo ?? subtituloAuto, vista }), [o, tituloAuto, subtituloAuto, vista, usaDetalle]);
 
   const g = useMemo(
-    () => (geo ? { ...geo, unidades: filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet } : null),
-    [geo, filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet]
+    () => (geo ? { ...geo, unidades: filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc, pob } : null),
+    [geo, filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc, pob]
   );
   const claves = [o.encuadre, o.municipios, o.medida, o.metodo, o.clases, o.paleta, o.paletaCat, o.soloSeleccion, o.invertir, o.paletaPersonal, o.contornoJur.ver, o.det.salud, o.det.radio, o.contorno.modo];
   const prep = useMemo(() => (g ? preparar(g, opc) : null), [g, ...claves]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -417,6 +432,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
       const g2 = { ...g, unidades: x.unidades, selEnt: x.selEnt, selMun: x.selMun, seleccion: seleccion.filter((u) => cl.has(u.CLUES)) };
       const cves = [...new Set((x.selMun.length ? x.selMun.map((k) => k.split("||")[0]) : x.selEnt).map((n) => ENT_NOMBRES.findIndex((e) => fold(e) === fold(n)) + 1).filter((c) => c > 0))];
       try { const det = new Map(); for (const c of cves) for (const [k, v] of await marcoMunDetalle(c)) det.set(k, v); g2.munDet = det; } catch { /* sin detalle: se usan los límites generales */ }
+      if (pideRnc) try { const m = new Map(); for (const c of cves) m.set(c, await rncEntidad(c)); g2.rnc = { nac: rncNac, ent: m }; } catch { /* sin detalle: red nacional */ }
       const o2 = { ...opc, titulo: tituloPara(x.lugar), subtitulo: subtituloPara(x.unidades.length), vista: null };
       const p2 = preparar(g2, o2);
       const cv = document.createElement("canvas");
@@ -474,8 +490,10 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
   act(o.ref.localidades, "Nombres de localidades", "capas", "marco", () => cambiaEn("ref", "localidades", false));
   act(usaDetalle && o.det.manzanas !== "no", "Manzanas", "capas", "detalle", () => cambiaEn("det", "manzanas", "no"));
   act(usaDetalle && (o.det.calles !== "no" || o.det.nombresCalles), "Calles", "capas", "detalle", () => setO((p) => ({ ...p, det: { ...p.det, calles: "no", nombresCalles: false } })));
-  act(usaDetalle && (o.det.carreteras || o.det.agua), "Carreteras y agua (INEGI)", "capas", "detalle", () => setO((p) => ({ ...p, det: { ...p.det, carreteras: false, agua: false } })));
-  act(o.ref.carreteras !== "no" || o.ref.agua, "Carreteras y ríos (Natural Earth)", "capas", "ne", () => setO((p) => ({ ...p, ref: { ...p.ref, carreteras: "no", agua: false } })));
+  act(usaDetalle && (o.det.ferreas || o.det.agua), "Vías férreas y agua (INEGI)", "capas", "detalle", () => setO((p) => ({ ...p, det: { ...p.det, ferreas: false, agua: false } })));
+  act(o.ref.carreteras !== "no", "Carreteras", "capas", "rnc", () => cambiaEn("ref", "carreteras", "no"));
+  act(usaDetalle && o.ref.caminos, "Caminos", "capas", "rnc", () => cambiaEn("ref", "caminos", false));
+  act(o.ref.agua, "Ríos y lagos (Natural Earth)", "capas", "ne", () => cambiaEn("ref", "agua", false));
   act(o.cobertura.ver, `Cobertura ${o.cobertura.km} km`, "analisis", "cobertura", () => cambiaEn("cobertura", "ver", false));
   act(o.calor.ver, "Mapa de calor", "analisis", "calor", () => cambiaEn("calor", "ver", false));
   act(usaDetalle && o.det.salud !== "no", o.det.salud === "comparar" ? "Salud INEGI vs. CLUES" : "Servicios de salud INEGI", "analisis", "salud", () => cambiaEn("det", "salud", "no"));
@@ -504,6 +522,12 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
             </label>
           </div>
           <div><Etq>Colorear municipios</Etq><Opciones value={o.municipios} onChange={(v) => cambia("municipios", v)} opciones={[["ninguno", "No"], ["concentracion", "Concentración"], ["jurisdiccion", "Jurisdicciones"]]} /></div>
+          {o.municipios === "concentracion" && (
+            <div><Etq>Qué se compara</Etq><Opciones value={o.medida} onChange={(v) => cambia("medida", v)} opciones={[["conteo", "Número de unidades"], ["tasa", "Por 10 mil habitantes"], ["densidad", "Por 1,000 km²"]]} />
+              {o.medida === "conteo" && <p className="mt-1.5 text-xs leading-snug text-neutral-600">El número de unidades resalta los municipios más poblados. Para comparar cobertura, usa «Por 10 mil habitantes».</p>}
+              {o.medida === "tasa" && <p className="mt-1.5 text-xs leading-snug text-neutral-600">Población del Censo 2020 (INEGI). En municipios con poca población, una sola unidad eleva mucho la tasa.</p>}
+            </div>
+          )}
           <Interruptor checked={o.puntos.ver} onChange={(v) => cambiaEn("puntos", "ver", v)}>Mostrar las unidades como puntos</Interruptor>
         </div>
 
@@ -537,7 +561,6 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
           {o.municipios === "ninguno" && <p className="text-xs text-neutral-600">Elige «Concentración» o «Jurisdicciones» en «Lo básico» para colorear los municipios.</p>}
           {o.municipios === "concentracion" && (
             <>
-              <div><Etq>Medida</Etq><Opciones value={o.medida} onChange={(v) => cambia("medida", v)} opciones={[["conteo", "Número de unidades"], ["densidad", "Unidades por 1,000 km²"]]} /></div>
               <label className="block"><Etq>Clasificación</Etq>
                 <select value={o.metodo} onChange={(e) => cambia("metodo", e.target.value)} className={inputCls}>{METODOS.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</select>
               </label>
@@ -712,18 +735,31 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
               <div><Etq>Manzanas</Etq><Opciones value={o.det.manzanas} onChange={(v) => cambiaEn("det", "manzanas", v)} opciones={[["no", "No"], ["urbanas", "Urbanas"], ["todas", "Urbanas y rurales"]]} /></div>
               <div><Etq>Calles</Etq><Opciones value={o.det.calles} onChange={(v) => cambiaEn("det", "calles", v)} opciones={[["no", "No"], ["principales", "Principales"], ["todas", "Todas"]]} /></div>
               <Interruptor checked={o.det.nombresCalles} onChange={(v) => cambiaEn("det", "nombresCalles", v)}>Nombres de avenidas y bulevares</Interruptor>
-              <Interruptor checked={o.det.carreteras} onChange={(v) => cambiaEn("det", "carreteras", v)}>Carreteras, caminos y vías férreas</Interruptor>
+              <Interruptor checked={o.det.ferreas} onChange={(v) => cambiaEn("det", "ferreas", v)}>Vías férreas</Interruptor>
               <Interruptor checked={o.det.agua} onChange={(v) => cambiaEn("det", "agua", v)}>Corrientes y cuerpos de agua</Interruptor>
               {cargandoMarco > 0 && <p className="flex items-center gap-1.5 text-xs text-neutral-500"><Loader2 className="animate-spin" style={{ width: 13, height: 13 }} /> Cargando detalle…</p>}
               <p className="text-[11px] leading-snug text-neutral-500">Marco Geoestadístico Integrado 2025 por entidad: manzanas, ejes de vialidad y servicios (INEGI). Pensado para mapas municipales o de localidad.</p>
             </>
           )}
             </Seccion>
-            <Seccion id="ne" titulo="Carreteras y ríos (Natural Earth)" {...abre("ne")}>
-          <div><Etq>Carreteras</Etq><Opciones value={o.ref.carreteras} onChange={(v) => cambiaEn("ref", "carreteras", v)} opciones={[["no", "No"], ["principales", "Principales"], ["todas", "Todas"]]} /></div>
+            <Seccion id="rnc" titulo="Carreteras y caminos (INEGI)" {...abre("rnc")}>
+              <div><Etq>Carreteras</Etq><Opciones value={o.ref.carreteras} onChange={(v) => cambiaEn("ref", "carreteras", v)} opciones={[["no", "No"], ["principales", "Cuota y federales"], ["todas", "Todas"]]} /></div>
+              {usaDetalle
+                ? <Interruptor checked={o.ref.caminos} onChange={(v) => cambiaEn("ref", "caminos", v)}>Caminos (en su mayoría sin pavimento)</Interruptor>
+                : <p className="text-xs leading-snug text-neutral-600">Para mostrar también los caminos, elige de 1 a 3 entidades, o municipios, en los filtros.</p>}
+              {(o.ref.carreteras !== "no" || (usaDetalle && o.ref.caminos)) && (
+                <>
+                  <Interruptor checked={o.ref.numeros} onChange={(v) => cambiaEn("ref", "numeros", v)}>Número de carretera</Interruptor>
+                  <Deslizador label="Grosor" value={o.ref.grosorVias} min={0.4} max={2.5} step={0.1} onChange={(v) => cambiaEn("ref", "grosorVias", v)} fmt={(v) => `${Math.round(v * 100)}%`} />
+                </>
+              )}
+              {cargandoMarco > 0 && <p className="flex items-center gap-1.5 text-xs text-neutral-500"><Loader2 className="animate-spin" style={{ width: 13, height: 13 }} /> Cargando carreteras…</p>}
+              <p className="text-[11px] leading-snug text-neutral-500">Red Nacional de Caminos 2026 (INEGI, SICT e IMT). El grosor y el color dependen del tipo: cuota, federal libre, estatal o municipal y vialidad urbana principal.</p>
+            </Seccion>
+            <Seccion id="ne" titulo="Ríos y lagos (Natural Earth)" {...abre("ne")}>
           <Interruptor checked={o.ref.agua} onChange={(v) => cambiaEn("ref", "agua", v)}>Ríos y cuerpos de agua</Interruptor>
           {necesitaRef && !ref && <p className="flex items-center gap-1.5 text-xs text-neutral-500"><Loader2 className="animate-spin" style={{ width: 13, height: 13 }} /> Cargando capas…</p>}
-          <p className="text-[11px] leading-snug text-neutral-500">El Marco Geoestadístico nacional no incluye carreteras ni ríos; estos vienen de Natural Earth (dominio público).</p>
+          <p className="text-[11px] leading-snug text-neutral-500">Ríos y lagos a escala nacional (dominio público). En «Detalle urbano» están las corrientes y cuerpos de agua de INEGI por entidad.</p>
             </Seccion>
           </>
         )}

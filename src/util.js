@@ -12,7 +12,27 @@ export function haversineKm(lat1, lon1, lat2, lon2) {
 }
 export const fmtKm = (km) => (km < 1 ? `${Math.round(km * 1000).toLocaleString("es-MX")} m` : `${km.toLocaleString("es-MX", { maximumFractionDigits: km < 10 ? 2 : 1 })} km`);
 export const fmtN = (n) => n.toLocaleString("es-MX");
-export const titleCase = (s) => s.toLowerCase().replace(/(^|\s|\(|"|\.)([a-záéíóúñü])/g, (m) => m.toUpperCase());
+/* Nombres legibles a partir de MAYÚSCULAS: conserva siglas y numerales, deja en minúscula las preposiciones
+   y repone los acentos que el catálogo omite en entidades e instituciones */
+const SIGLAS = new Set("umf umfh umaps umaa umae umm hgz hgzmf hgr hgrmf hgs hgsz hgsmf hgo hgp caf mcaf cmf cmn cmct uneme uma capa capasits ceaps cessa crit imss issste issemym isssteson ssa dif cij pemex sedena semar inegi unam ipn vih sida sc sapi cv rl clues ii iii iv vi vii viii ix xi xii xiii xiv xv xvi xvii xviii xix xx xxi xxii xxiii".split(" "));
+const MENORES = new Set("de del y e en a al con para por".split(" "));
+const ACENTOS = { mexico: "méxico", leon: "león", michoacan: "michoacán", queretaro: "querétaro", potosi: "potosí", yucatan: "yucatán", secretaria: "secretaría", petroleos: "petróleos", medicos: "médicos", fiscalia: "fiscalía", procuraduria: "procuraduría", republica: "república" };
+const _titulos = new Map(); // memoria: los mismos nombres se piden miles de veces
+export function titleCase(s) {
+  if (_titulos.has(s)) return _titulos.get(s);
+  let previa = "";
+  const r = s.toLowerCase().replace(/[a-záéíóúñü0-9]+/g, (w, i, t) => {
+    const inicio = i === 0 || /[(".«/-]$/.test(t.slice(0, i)), antes = previa;
+    previa = w;
+    if (SIGLAS.has(w)) return w.toUpperCase();
+    if (/^['’]/.test(t.slice(i - 1))) return w; // apóstrofo dentro de la palabra
+    if (!inicio && t[i + w.length] !== "." && (MENORES.has(w) || (/^(la|las|los|el)$/.test(w) && /^(de|en|a|y|para|con|por)$/.test(antes)))) return w;
+    const x = ACENTOS[w] || w.replace(/cion$/, "ción");
+    return x[0].toUpperCase() + x.slice(1);
+  });
+  _titulos.set(s, r);
+  return r;
+}
 export const uniqSorted = (arr) => [...new Set(arr)].sort((a, b) => a.localeCompare(b, "es"));
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const fold = (s = "") => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();

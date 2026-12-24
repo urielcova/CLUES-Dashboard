@@ -3,6 +3,7 @@ import { Hospital, LocateFixed, Filter, RotateCcw, X, Crosshair, Database, Searc
 import { ExportarMapa } from "./exportar/ExportarMapa";
 import { CatalogoPanel } from "./componentes/CatalogoPanel";
 import { FichaUnidad } from "./componentes/FichaUnidad";
+import { Resumen } from "./componentes/Resumen";
 import { MultiSelect, UnidadCard, resumenSel } from "./componentes/ui";
 import { CALIDAD, FILTRO_CALIDAD, cargarDetalles, detalleDe } from "./datos";
 import { EMBEDDED_CSS } from "./estilos";
@@ -87,6 +88,15 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
   // Pestañas: resumen · filtros (solo celular) · mapa · lista
   const [vistaSel, setVistaSel] = useState("resumen");
   const irA = (v) => { setVistaSel(v); window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" }); };
+  const moverPestana = (e) => {
+    const orden = ["resumen", "mapa", "lista", "exportar"], i = orden.indexOf(e.target.dataset?.k);
+    const j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: 3 }[e.key];
+    if (i < 0 || j === undefined) return;
+    e.preventDefault();
+    const k = orden[(j + 4) % 4];
+    irA(k);
+    e.currentTarget.querySelector(`[data-k="${k}"]`)?.focus();
+  };
   const mapaRef = useRef(null);
   const cercanaRef = useRef(null);
   const esMovil = () => window.matchMedia?.("(max-width: 1023px)").matches;
@@ -338,21 +348,31 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
     for (const d of filtrados) { c[d["NIVEL ATENCION"]]++; if (d.LATITUD == null) c.sinCoord++; c.q[d._calidad]++; if (d._cercana) c.cercanas++; }
     return c;
   }, [filtrados]);
+  // Conteos «sin su propio filtro»: así cada gráfica del resumen deja comparar y sumar otras opciones
+  const pasaSalvo = (d, salvo) =>
+    (salvo === "lugar" || ((!setE.size || setE.has(d.ENTIDAD)) && (!setM.size || setM.has(munKey(d))))) &&
+    (salvo === "inst" || !setI.size || setI.has(d["NOMBRE DE LA INSTITUCION"])) &&
+    (salvo === "nivel" || !setN.size || setN.has(d["NIVEL ATENCION"])) &&
+    (!calidadesSel.size || calidadesSel.has(d._calidad)) &&
+    (!q || (d._q ??= fold(`${d.CLUES} ${d["NOMBRE DE LA UNIDAD"]}`)).includes(q));
+  const depsFaceta = [data, setE, setM, setI, setN, calidadesSel, q];
   const cuentaNivel = useMemo(() => {
-    // conteo por nivel sin aplicar el filtro de nivel (para que los atajos muestren cuántas hay de cada uno)
     const c = { "PRIMER NIVEL": 0, "SEGUNDO NIVEL": 0, "TERCER NIVEL": 0 };
-    for (const d of data)
-      if ((!setE.size || setE.has(d.ENTIDAD)) && (!setM.size || setM.has(munKey(d))) && (!setI.size || setI.has(d["NOMBRE DE LA INSTITUCION"])) && (!calidadesSel.size || calidadesSel.has(d._calidad)) && (!q || (d._q ??= fold(`${d.CLUES} ${d["NOMBRE DE LA UNIDAD"]}`)).includes(q)))
-        c[d["NIVEL ATENCION"]]++;
+    for (const d of data) if (pasaSalvo(d, "nivel")) c[d["NIVEL ATENCION"]]++;
     return c;
-  }, [data, setE, setM, setI, calidadesSel, q]); // eslint-disable-line
-  const pctConfiable = filtrados.length ? Math.round(((cuenta.q[0] + cuenta.q[3]) / filtrados.length) * 100) : 0;
+  }, depsFaceta); // eslint-disable-line
+  const sinInst = useMemo(() => (setI.size ? data.filter((d) => pasaSalvo(d, "inst")) : filtrados), [filtrados]); // eslint-disable-line
+  // Lugares: con municipios elegidos se comparan con los demás de sus entidades
+  const sinLugar = useMemo(() => {
+    if (!setM.size) return filtrados;
+    const ents = setE.size ? setE : new Set(selMun.map((k) => k.split("||")[0]));
+    return data.filter((d) => ents.has(d.ENTIDAD) && pasaSalvo(d, "lugar"));
+  }, [filtrados]); // eslint-disable-line
   const ambito = selMun.length
     ? `en ${resumenSel(selMun.map((k) => titleCase(k.split("||")[1])), "municipios")}${selEnt.length === 1 ? `, ${titleCase(selEnt[0])}` : ""}`
     : selEnt.length
     ? `en ${resumenSel(selEnt.map(titleCase), "entidades")}`
     : "en todo el país";
-  const pct = (n) => (filtrados.length ? `${((n / filtrados.length) * 100).toLocaleString("es-MX", { maximumFractionDigits: 1 })}% del filtro` : "—");
 
   const dentroDe = (z, u) => u.LATITUD != null && u.LATITUD >= z.s && u.LATITUD <= z.n && u.LONGITUD >= z.w && u.LONGITUD <= z.e;
   const enZona = useMemo(() => (zona ? filtrados.filter((u) => dentroDe(zona, u)) : []), [zona, filtrados]);
@@ -370,12 +390,12 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
   const lista = useMemo(() => (zona ? ordenar(enZona) : listaFiltros), [zona, enZona, listaFiltros]); // eslint-disable-line
 
   const tarjetaUbicacion = (
-          <div className="rounded-2xl bg-white p-3 shadow-[0_6px_24px_-8px_rgba(60,20,35,0.18)] sm:p-5">
+          <div className="rounded-xl border border-neutral-200 bg-white p-3 sm:p-5">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 lg:block">
             <button
               onClick={buscarCercana}
               disabled={geo.status === "loading"}
-              className="flex w-full min-w-0 items-center justify-center gap-2.5 rounded-xl bg-dorado px-3 py-3.5 text-center text-sm font-bold leading-tight lg:whitespace-nowrap text-white shadow-[0_8px_20px_-6px_rgba(188,149,92,0.8)] transition hover:brightness-105 active:scale-[0.98] disabled:opacity-70"
+              className="flex w-full min-w-0 items-center justify-center gap-2.5 rounded-xl bg-dorado px-3 py-3.5 text-center text-sm font-bold leading-tight lg:whitespace-nowrap text-tinta transition hover:brightness-105 active:scale-[0.98] disabled:opacity-70"
             >
               {geo.status === "loading" ? <Loader2 className="h-5 w-5 animate-spin" style={{ width: 20, height: 20 }} /> : <LocateFixed className="h-5 w-5" style={{ width: 20, height: 20 }} />}
               {geo.status === "loading" ? "Obteniendo ubicación…" : "Encontrar CLUES más cercana"}
@@ -391,7 +411,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
               <span className="hidden lg:inline">{pickMode ? "Haz clic en el mapa…" : "Marcar mi ubicación en el mapa"}</span>
             </button>
             </div>
-            <p className="mt-2.5 flex items-start gap-1.5 text-[11px] leading-snug text-neutral-500 sm:mt-3">
+            <p className="mt-2.5 flex items-start gap-1.5 text-xs leading-snug text-neutral-600 sm:mt-3">
               <Filter className="mt-px shrink-0 text-dorado" style={{ width: 12, height: 12 }} />
               Busca entre las {fmtN(cuenta.cercanas)} unidades de tus filtros con ubicación confiable.
             </p>
@@ -408,7 +428,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             </form>
             {cpMsg && <p className="mt-1.5 text-[11px] text-neutral-600">{cpMsg}</p>}
             {geo.status === "error" && (
-              <div className="mt-3 rounded-xl border-l-4 border-guinda bg-guinda/[0.06] p-3 text-xs text-neutral-700">
+              <div className="mt-3 rounded-xl border border-guinda/30 bg-guinda/[0.06] p-3 text-xs text-neutral-700">
                 <p className="flex items-center gap-1.5 font-semibold text-guinda"><AlertTriangle style={{ width: 16, height: 16 }} /> Ubicación no disponible</p>
                 <p className="mt-1">{geo.msg}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -432,30 +452,26 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             <Hospital className="h-5 w-5" style={{ width: 20, height: 20 }} strokeWidth={1.6} />
           </span>
           <div className="min-w-0 leading-tight">
-            <p className="hidden text-[11px] font-medium uppercase tracking-[0.18em] text-white/60 min-[400px]:block">Catálogo CLUES</p>
             <p className="text-[15px] font-bold tracking-tight sm:text-lg"><span className="min-[400px]:hidden">Directorio CLUES</span><span className="hidden min-[400px]:inline">Directorio de Establecimientos de Salud</span></p>
+            <p className="mt-0.5 hidden text-xs text-white/75 min-[400px]:block">Catálogo CLUES: primer, segundo y tercer nivel de atención</p>
           </div>
-          <button onClick={() => setPanelCatalogo(true)} className="ml-auto hidden items-center gap-2 rounded-full border border-white/15 px-3 py-1 text-xs text-white/75 hover:bg-white/10 sm:flex">
-            <Database className="h-3.5 w-3.5 text-dorado" style={{ width: 14, height: 14 }} /> Corte {catalogo.corte} · {fmtN(data.length)} unidades · Actualizar
+          <button onClick={() => setPanelCatalogo(true)} className="ml-auto hidden items-center gap-2 rounded-lg border border-white/25 px-3 py-1.5 text-xs text-white/85 hover:bg-white/10 sm:flex">
+            <Database className="h-3.5 w-3.5 text-dorado" style={{ width: 14, height: 14 }} /> Corte {catalogo.corte}, {fmtN(data.length)} unidades. <b className="font-semibold text-white">Actualizar</b>
           </button>
         </div>
-        <div className="hidden bg-dorado min-[400px]:block">
-          <p className="mx-auto max-w-[1500px] px-4 py-1 text-right text-[11px] font-bold tracking-wide text-white sm:px-5 sm:py-1.5 sm:text-sm">
-            Primer, segundo y tercer nivel de atención
-          </p>
-        </div>
+        <div className="h-1 bg-dorado" />
       </header>
 
       <div className="mx-auto grid max-w-[1500px] gap-4 px-3 py-4 sm:gap-5 sm:px-4 sm:py-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:px-5">
         {/* ===== SIDEBAR / FILTROS ===== */}
         <aside className={`${vista === "filtros" ? "" : "hidden"} space-y-4 lg:sticky lg:top-4 lg:z-[1100] lg:block lg:self-start`}>
-          <div ref={filtrosRef} className="relative scroll-mt-3 rounded-2xl shadow-lg" style={{ background: `linear-gradient(180deg, ${C.guinda} 0%, ${C.guindaDark} 100%)` }}>
-            <div className="flex items-center gap-2 rounded-t-2xl px-4 py-3 text-white sm:px-5 sm:py-3.5" style={{ background: "rgba(0,0,0,0.12)", borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+          <div ref={filtrosRef} className="clues-oscuro relative scroll-mt-3 rounded-xl bg-guindaDark">
+            <div className="flex items-center gap-2 rounded-t-xl px-4 py-3 text-white sm:px-5 sm:py-3.5" style={{ background: "rgba(0,0,0,0.12)", borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
               <button onClick={() => setFiltrosAbiertos((v) => !v)} className="flex flex-1 items-center gap-2 text-left lg:pointer-events-none">
                 <Filter className="h-4 w-4 text-dorado" style={{ width: 16, height: 16 }} />
-                <h2 className="text-sm font-semibold uppercase tracking-[0.08em]">Filtros</h2>
-                {nFiltros > 0 && <span className="rounded-full bg-dorado px-1.5 text-[11px] font-bold text-white">{nFiltros}</span>}
-                <span className="ml-1 text-xs font-normal normal-case text-white/70 lg:hidden">· {fmtN(filtrados.length)} unidades</span>
+                <h2 className="text-[15px] font-bold">Filtros</h2>
+                {nFiltros > 0 && <span className="rounded-full bg-dorado px-1.5 text-[11px] font-bold text-tinta">{nFiltros}</span>}
+                <span className="ml-1 text-xs font-normal text-white/80 lg:hidden">{fmtN(filtrados.length)} unidades</span>
               </button>
               {hayFiltros && (
                 <button onClick={limpiar} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-white/80 transition hover:bg-white/10 hover:text-white">
@@ -465,7 +481,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             </div>
             <div className="space-y-4 px-4 py-4 sm:px-5 sm:py-5">
               <label className="block">
-                <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-white/70">Buscar CLUES o nombre</span>
+                <span className="mb-1.5 block text-[13px] font-semibold text-white/85">Buscar CLUES o nombre</span>
                 <span className="relative block">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-guinda" style={{ width: 16, height: 16 }} />
                   <input
@@ -492,10 +508,10 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                 </div>
               )}
               <MultiSelect label="Entidad" options={optEntidades} selected={selEnt} onChange={setSelEnt} placeholder="Todas las entidades" buscar />
-              <MultiSelect label="Municipio" options={optMunicipios} selected={selMun} onChange={setSelMun} placeholder={selEnt.length ? "Todos los municipios" : "Todos (elige entidades para acotar)"} buscar />
+              <MultiSelect label="Municipio" options={optMunicipios} selected={selMun} onChange={setSelMun} placeholder={selEnt.length ? "Todos los municipios" : "Todos los municipios"} buscar />
               <details open={masFiltros} onToggle={(e) => setMasFiltros(e.currentTarget.open)} className="group rounded-xl bg-white/5 ring-1 ring-white/10">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[12px] font-bold uppercase tracking-[0.08em] text-white/85">
-                  <span>Más filtros{selInst.length + selNiv.length + selCal.length > 0 && <span className="ml-1.5 rounded-full bg-dorado px-1.5 py-0.5 text-[10px] text-white">{selInst.length + selNiv.length + selCal.length}</span>}</span>
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[13px] font-semibold text-white/90">
+                  <span>Más filtros{selInst.length + selNiv.length + selCal.length > 0 && <span className="ml-1.5 rounded-full bg-dorado px-1.5 py-0.5 text-[10px] text-tinta">{selInst.length + selNiv.length + selCal.length}</span>}</span>
                   <ChevronDown className="transition group-open:rotate-180" style={{ width: 16, height: 16 }} />
                 </summary>
                 <div className="space-y-4 px-3 pb-3.5 pt-1">
@@ -504,8 +520,8 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                   <MultiSelect label="Calidad de la ubicación" options={optCalidad} selected={selCal} onChange={setSelCal} placeholder="Todas" />
                 </div>
               </details>
-              <p className="border-t border-white/10 pt-3 text-xs text-white/70">
-                <span className="font-semibold text-dorado">{fmtN(filtrados.length)}</span> de {fmtN(data.length)} establecimientos coinciden.
+              <p className="border-t border-white/10 pt-3 text-xs text-white/80">
+                <span className="font-semibold text-[#E9CF9F]">{fmtN(filtrados.length)}</span> de {fmtN(data.length)} establecimientos coinciden.
               </p>
               <button
                 onClick={exportarCSV}
@@ -531,94 +547,30 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
         </aside>
 
         {/* ===== CONTENIDO PRINCIPAL ===== */}
-        <main className={`${vista === "filtros" ? "hidden lg:block" : ""} min-w-0 space-y-5`}>
+        <main className={`${vista === "filtros" ? "hidden lg:block" : ""} min-w-0 lg:space-y-4`}>
           {/* --- Pestañas (computadora) --- */}
-          <div className="hidden gap-1 rounded-2xl bg-white p-1.5 shadow-[0_6px_24px_-8px_rgba(60,20,35,0.18)] lg:flex" role="tablist">
-            {[["resumen", "Resumen", Home, ""], ["mapa", "Mapa", MapIcon, zona ? `${fmtN(enZona.length)} en la zona` : ""], ["lista", "Lista", ListIcon, fmtN(lista.length)], ["exportar", "Mapear", Presentation, "crear y exportar"]].map(([k, t, Ic, extra]) => (
-              <button key={k} role="tab" aria-selected={vistaMain === k} onClick={() => irA(k)} className="flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition" style={vistaMain === k ? { background: C.guinda, color: "#fff" } : { color: C.guinda }}>
+          <div className="hidden gap-1 rounded-xl bg-white p-1 border border-neutral-200 lg:flex" role="tablist" aria-label="Secciones" onKeyDown={moverPestana}>
+            {[["resumen", "Resumen", Home, ""], ["mapa", "Mapa", MapIcon, zona ? `${fmtN(enZona.length)} en la zona` : ""], ["lista", "Lista", ListIcon, fmtN(lista.length)], ["exportar", "Mapear", Presentation, ""]].map(([k, t, Ic, extra]) => (
+              <button key={k} role="tab" data-k={k} tabIndex={vistaMain === k ? 0 : -1} aria-selected={vistaMain === k} onClick={() => irA(k)} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold transition-colors" style={vistaMain === k ? { background: C.guinda, color: "#fff" } : { color: C.guinda }}>
                 <Ic style={{ width: 17, height: 17 }} /> {t}
                 {extra && <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={vistaMain === k ? { background: "rgba(255,255,255,0.2)" } : { background: "#f4ebe7" }}>{extra}</span>}
               </button>
             ))}
           </div>
 
-          <div className={vistaMain === "resumen" ? "space-y-5" : "hidden"}>
-          {/* --- Resumen: tu selección de un vistazo --- */}
-          <section ref={resumenRef} className="scroll-mt-3 overflow-hidden rounded-3xl p-5 text-white shadow-[0_18px_40px_-18px_rgba(107,28,53,0.75)] sm:p-6" style={{ background: `radial-gradient(120% 140% at 100% 0%, ${C.guinda} 0%, ${C.guindaDark} 70%)` }}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="flex items-center gap-2 text-sm font-semibold text-white/85"><Hospital style={{ width: 16, height: 16 }} /> Tu selección de un vistazo</p>
-              <button onClick={() => setPanelCatalogo(true)} className="flex items-center gap-1.5 rounded-full border border-white/30 px-3 py-1 text-xs font-semibold text-white/90 hover:bg-white/10">
-                <Database style={{ width: 13, height: 13 }} /> Corte {catalogo.corte}{catalogo.fuente === "navegador" ? " · cargado aquí" : ""}
-              </button>
-            </div>
-            <p className="mt-3 text-4xl font-extrabold leading-none tracking-tight tabular-nums sm:text-5xl">{fmtN(filtrados.length)}</p>
-            <p className="mt-1.5 text-sm text-white/85 sm:text-base">
-              establecimientos {ambito}
-            </p>
-
-            {/* Meta: ubicación confiable */}
-            <div className="mt-4">
-              <div className="flex items-center justify-between text-xs font-semibold text-white/85">
-                <span className="flex items-center gap-1.5"><ShieldCheck style={{ width: 14, height: 14 }} /> Con ubicación confiable para el mapa</span>
-                <span className="text-sm font-extrabold text-white tabular-nums">{pctConfiable}%</span>
-              </div>
-              <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-white/15">
-                {[0, 3, 1, 6, 2, 4, 5].map((k) => cuenta.q[k] ? <span key={k} title={`${CALIDAD[k].t}: ${fmtN(cuenta.q[k])}`} style={{ width: `${(cuenta.q[k] / Math.max(1, filtrados.length)) * 100}%`, background: k === 0 || k === 3 ? "#ffffff" : k === 4 || k === 5 ? "rgba(255,255,255,0.12)" : C.dorado }} /> : null)}
-              </div>
-              <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-white/70">
-                <span><b className="text-white">{fmtN(cuenta.q[0] + cuenta.q[3])}</b> verificadas</span>
-                <span><b style={{ color: "#e9cf9f" }}>{fmtN(cuenta.q[1] + cuenta.q[2] + cuenta.q[6])}</b> por revisar</span>
-                <span><b className="text-white/90">{fmtN(cuenta.q[4] + cuenta.q[5])}</b> sin ubicación confiable</span>
-              </div>
-            </div>
-
-            {/* Niveles: atajos de filtro */}
-            <div className="mt-4 grid grid-cols-3 gap-1 rounded-2xl bg-black/15 p-1" role="group" aria-label="Filtrar por nivel de atención">
-              {NIVELES.map((n) => {
-                const activo = selNiv.includes(n);
-                return (
-                  <button
-                    key={n}
-                    onClick={() => setSelNiv((v) => (v.includes(n) ? v.filter((x) => x !== n) : [...v, n]))}
-                    aria-pressed={activo}
-                    className="rounded-xl px-2 py-2 text-center transition"
-                    style={activo ? { background: "#fff", color: C.guindaDark } : { color: "rgba(255,255,255,0.9)" }}
-                  >
-                    <span className="block text-lg font-extrabold tabular-nums leading-tight">{fmtN(cuentaNivel[n])}</span>
-                    <span className="block text-[11px] font-semibold">{titleCase(n)}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Acciones contextuales */}
-            <div className="mt-4 space-y-2">
-              {cuenta.q[4] + cuenta.q[5] > 0 && !selCal.includes("excluida") && (
-                <button onClick={() => { setSelCal(["excluida"]); irA("lista"); }} className="flex w-full items-center gap-2.5 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-left text-sm font-semibold hover:bg-white/15">
-                  <MapPinOff className="shrink-0" style={{ width: 17, height: 17 }} />
-                  <span className="flex-1">{fmtN(cuenta.q[4] + cuenta.q[5])} unidades no aparecen en el mapa. Revisarlas</span>
-                  <ChevronRight style={{ width: 17, height: 17 }} />
-                </button>
-              )}
-              <button onClick={() => irA("exportar")} className="flex w-full items-center gap-2.5 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-left text-sm font-semibold hover:bg-white/15">
-                <Presentation className="shrink-0" style={{ width: 17, height: 17 }} />
-                <span className="flex-1">Exportar un mapa para presentación con esta selección</span>
-                <ChevronRight style={{ width: 17, height: 17 }} />
-              </button>
-              <button onClick={() => setPanelCatalogo(true)} className="flex w-full items-center gap-2.5 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-left text-sm font-semibold hover:bg-white/15">
-                <UploadCloud className="shrink-0" style={{ width: 17, height: 17 }} />
-                <span className="flex-1">¿Hay un catálogo nuevo de la DGIS? Súbelo para revisar los cambios</span>
-                <ChevronRight style={{ width: 17, height: 17 }} />
-              </button>
-            </div>
-          </section>
-
-          <div className="lg:hidden">{tarjetaUbicacion}</div>
+          <div className={vistaMain === "resumen" ? "space-y-4" : "hidden"}>
+          <Resumen
+            filtrados={filtrados} sinInst={sinInst} sinLugar={sinLugar} cuenta={cuenta} cuentaNivel={cuentaNivel} ambito={ambito}
+            corte={catalogo.corte} corteLocal={catalogo.fuente === "navegador"}
+            selEnt={selEnt} setSelEnt={setSelEnt} selMun={selMun} setSelMun={setSelMun} selInst={selInst} setSelInst={setSelInst} selNiv={selNiv} setSelNiv={setSelNiv}
+            onRevisar={() => { setSelCal(["excluida"]); irA("lista"); }} onMapear={() => irA("exportar")} onCatalogo={() => setPanelCatalogo(true)}
+            tarjetaUbicacion={tarjetaUbicacion}
+          />
 
           {/* --- Tarjeta CLUES más cercana --- */}
           {nearest && (
             <section ref={cercanaRef} className="clues-fadein scroll-mt-3 overflow-hidden rounded-2xl border-2 border-dorado bg-white shadow-[0_10px_30px_-10px_rgba(188,149,92,0.6)]">
-              <div className="flex items-center gap-2 bg-dorado px-5 py-2.5 text-sm font-bold text-white">
+              <div className="flex items-center gap-2 bg-dorado px-5 py-2.5 text-sm font-bold text-tinta">
                 <Navigation style={{ width: 16, height: 16 }} /> CLUES más cercana {hayFiltros ? "(según tus filtros)" : "a tu ubicación"}
                 <span className="ml-auto hidden text-xs font-medium text-white/85 sm:inline">
                   {({ gps: "Ubicación del dispositivo", centro: "Centro del mapa", cp: `Código postal ${cp}`, mapa: "Ubicación marcada en el mapa" })[userPos.fuente]} · {userPos.lat.toFixed(4)}, {userPos.lng.toFixed(4)}
@@ -631,7 +583,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                 <div className="flex items-start gap-4">
                   <InstBadge nombre={nearest.u["NOMBRE DE LA INSTITUCION"]} size={52} />
                   <div className="min-w-0">
-                    <p className="font-mono text-sm font-bold text-dorado">{nearest.u.CLUES}</p>
+                    <p className="font-mono text-sm font-bold text-doradoOscuro">{nearest.u.CLUES}</p>
                     <p className="text-base font-bold leading-snug text-neutral-900 sm:text-lg">{titleCase(nearest.u["NOMBRE DE LA UNIDAD"])}</p>
                     <p className="text-sm text-guinda">{titleCase(nearest.u["NOMBRE DE LA INSTITUCION"])}</p>
                     <p className="text-xs text-neutral-500">{titleCase(nearest.u.MUNICIPIO)}, {titleCase(nearest.u.ENTIDAD)} · {titleCase(nearest.u["NIVEL ATENCION"])}</p>
@@ -654,7 +606,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                 <button onClick={() => abrirFicha(nearest.u)} className="flex items-center justify-center gap-1.5 rounded-xl bg-guinda px-4 py-2.5 text-sm font-bold text-white hover:brightness-110">
                   <FileText style={{ width: 16, height: 16 }} /> Ver ficha
                 </button>
-                <a href={urlComoLlegar(nearest.u, userPos)} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold text-white hover:brightness-105" style={{ background: C.dorado }}>
+                <a href={urlComoLlegar(nearest.u, userPos)} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold text-tinta hover:brightness-105" style={{ background: C.dorado }}>
                   <Route style={{ width: 16, height: 16 }} /> Cómo llegar en Google Maps
                 </a>
               </div>
@@ -677,7 +629,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
           <section
             ref={mapaRef}
             style={ampliado ? { position: "fixed", inset: 0, width: "100vw", height: "100dvh", zIndex: 2500 } : undefined}
-            className={ampliado ? "flex flex-col bg-white" : vistaMain === "mapa" ? "overflow-hidden rounded-2xl bg-white shadow-[0_6px_24px_-8px_rgba(60,20,35,0.18)]" : "hidden"}
+            className={ampliado ? "flex flex-col bg-white" : vistaMain === "mapa" ? "overflow-hidden rounded-xl border border-neutral-200 bg-white" : "hidden"}
           >
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-b border-neutral-100 px-4 py-2 text-[11px] text-neutral-600 sm:gap-x-5 sm:px-5 sm:py-3 sm:text-xs">
               <span className={`${ampliado ? "flex w-full" : "hidden sm:flex"} items-center gap-2 text-sm font-semibold text-guinda`}>
@@ -712,7 +664,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                       <button
                         onClick={verZona}
                         disabled={!enVista}
-                        className="pointer-events-auto flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold text-white shadow-[0_8px_22px_-6px_rgba(107,28,53,0.7)] transition active:scale-95 disabled:opacity-60"
+                        className="pointer-events-auto flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold text-white shadow-[0_8px_22px_-6px_rgba(107,28,53,0.7)] transition disabled:opacity-60"
                         style={{ background: C.guinda }}
                       >
                         <Eye style={{ width: 17, height: 17 }} />
@@ -782,16 +734,16 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                 <div className="absolute inset-x-3 bottom-7 z-[640] mx-auto flex max-w-lg items-center gap-3 rounded-2xl bg-white/97 p-3 shadow-2xl ring-1 ring-black/5" style={{ background: "rgba(255,255,255,0.97)" }}>
                   <InstBadge nombre={nearest.u["NOMBRE DE LA INSTITUCION"]} size={44} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[10.5px] font-bold uppercase tracking-wide text-dorado">Más cercana · {fmtKm(nearest.km)}</p>
+                    <p className="text-[10.5px] font-bold uppercase tracking-wide text-doradoOscuro">Más cercana · {fmtKm(nearest.km)}</p>
                     <p className="truncate text-sm font-bold text-neutral-900">{titleCase(nearest.u["NOMBRE DE LA UNIDAD"])}</p>
                   </div>
                   <button onClick={() => abrirFicha(nearest.u)} className="shrink-0 rounded-lg border border-guinda/30 px-2.5 py-2 text-xs font-bold text-guinda">Ficha</button>
-                  <a href={urlComoLlegar(nearest.u, userPos)} target="_blank" rel="noopener noreferrer" className="shrink-0 rounded-lg px-2.5 py-2 text-xs font-bold text-white" style={{ background: C.dorado }}>Cómo llegar</a>
+                  <a href={urlComoLlegar(nearest.u, userPos)} target="_blank" rel="noopener noreferrer" className="shrink-0 rounded-lg px-2.5 py-2 text-xs font-bold text-tinta" style={{ background: C.dorado }}>Cómo llegar</a>
                 </div>
               )}
               {ampliado && fichaEl}
               {tilesOk === false && motivoSinCalles !== "manual" && avisoCalles && !pickMode && !nearest && (
-                <div className="pointer-events-none absolute inset-x-0 bottom-8 z-[600] flex justify-center px-3">
+                <div className="pointer-events-none absolute inset-x-0 z-[600] flex justify-center px-3" style={{ bottom: zona || !filtrados.length ? 76 : 116 }}>
                   <div className="pointer-events-auto flex max-w-md items-start gap-2 rounded-xl bg-white/95 px-3 py-2 text-[11.5px] leading-snug text-neutral-700 shadow-lg ring-1 ring-black/5">
                     <MapIcon className="mt-0.5 shrink-0 text-guinda" style={{ width: 16, height: 16 }} />
                     <span>
@@ -858,20 +810,27 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             </div>
             <p className="border-t border-neutral-100 px-4 py-2 text-[11px] text-neutral-500 sm:px-5">
               {zona ? `${fmtN(enZona.length)} puntos en la zona mostrada` : "Sin puntos: toca «Ver CLUES en esta zona»"}{cuenta.sinCoord ? ` · ${fmtN(cuenta.sinCoord)} unidades sin ubicación confiable (fuera de su entidad o sin coordenadas) aparecen solo en la lista` : ""}. Límites: Marco Geoestadístico INEGI 2025.
-              {tilesOk === false && " Mapa base INEGI: límites, localidades, manzanas y calles del Marco Geoestadístico 2025 (al acercarte); carreteras y lagos de Natural Earth."}
+              {tilesOk === false && " Mapa base INEGI: límites, localidades, manzanas y calles del Marco Geoestadístico 2025 (al acercarte); carreteras y caminos de la Red Nacional de Caminos 2026; lagos y ríos de Natural Earth."}
             </p>
           </section>
 
           {/* --- Resultados --- */}
           <section ref={listaRef} className={vistaMain === "lista" ? "" : "hidden"}>
             <div className="mb-3 flex items-center gap-2">
-              <h2 className="text-base font-bold text-guinda">Resultados</h2>
-              <span className="h-[2px] flex-1" style={{ background: `linear-gradient(90deg, ${C.dorado}, transparent)` }} />
-              <span className="text-right text-[11px] text-neutral-500 sm:text-xs">
-                {fmtN(Math.min(visibles, lista.length))} de {fmtN(lista.length)}{zona ? " en la zona del mapa" : ""} · {userPos ? "ordenados por distancia" : "orden por CLUES"}
+              <h2 className="text-[15px] font-bold text-neutral-900">Establecimientos</h2>
+              <span className="flex-1" />
+              <span className="text-right text-xs text-neutral-600">
+                {fmtN(Math.min(visibles, lista.length))} de {fmtN(lista.length)}{zona ? " en la zona del mapa" : ""}, {userPos ? "por distancia" : "por clave CLUES"}
                 {zona && <button onClick={ocultarZona} className="ml-2 font-semibold text-guinda underline">ver todas</button>}
               </span>
             </div>
+            {!lista.length && (
+              <div className="rounded-xl border border-neutral-200 bg-white p-5 text-sm text-neutral-700">
+                <p className="font-semibold text-neutral-900">Ningún establecimiento coincide con estos filtros.</p>
+                <p className="mt-1">Quita alguno o empieza de nuevo.</p>
+                <button type="button" onClick={() => { limpiar(); ocultarZona(); }} className="mt-3 rounded-lg bg-guinda px-3 py-2 text-sm font-semibold text-white">Limpiar filtros</button>
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
               {lista.slice(0, visibles).map((u) => (
                 <UnidadCard key={u.CLUES} u={u} activa={nearest?.u.CLUES === u.CLUES} distancia={distancias.get(u.CLUES)} onClick={() => seleccionar(u)} />
@@ -914,11 +873,11 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
       {!ampliado && !detalle && !panelCatalogo && (
         <>
           {/* «Cerca de mí»: botón flotante (fuera de la barra, para que las pestañas queden parejas) */}
-          {vista !== "exportar" && vista !== "filtros" && (
+          {(vista === "mapa" || vista === "lista") && (
             <button
               onClick={() => { irA("mapa"); buscarCercana(); }}
               aria-label="Encontrar la CLUES más cercana"
-              className="fixed right-3 z-[1500] flex items-center gap-2 rounded-full py-3 pl-3.5 pr-4 text-sm font-bold text-white shadow-[0_10px_24px_-8px_rgba(60,20,35,0.6)] ring-4 ring-white/80 active:scale-95 lg:hidden"
+              className="fixed right-3 z-[1500] flex items-center gap-2 rounded-full py-3 pl-3.5 pr-4 text-sm font-bold text-tinta shadow-[0_4px_12px_-4px_rgba(60,20,35,0.5)] ring-2 ring-white active:scale-95 lg:hidden"
               style={{ background: C.dorado, bottom: "calc(env(safe-area-inset-bottom) + 72px)" }}
             >
               {geo.status === "loading" ? <Loader2 className="animate-spin" style={{ width: 20, height: 20 }} /> : <LocateFixed style={{ width: 20, height: 20 }} />}
