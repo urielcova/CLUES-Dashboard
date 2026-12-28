@@ -4,7 +4,7 @@ import LOGOS from "./logos.json";
 /* ------------------------------------------------------------------ */
 /* 1. PALETA, CONSTANTES E ÍCONOS POR INSTITUCIÓN                      */
 /* ------------------------------------------------------------------ */
-export const C = { guinda: "#9F2241", guindaDark: "#6B1C35", dorado: "#BC955C", fondo: "#F4F6F8" };
+export const C = { guinda: "#9F2241", guindaDark: "#6B1C35", dorado: "#BC955C", doradoOscuro: "#80602C", tinta: "#3B0F1D", fondo: "#F4F6F8" };
 export const LEAFLET_JS = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
 export const OSM_TILES = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 export const PAGE = 40;
@@ -23,6 +23,7 @@ export const INSTITUCIONES = {
   "SERVICIOS MEDICOS ESTATALES": { sigla: "ESTATAL", Icon: Landmark },
   "SERVICIOS MEDICOS MUNICIPALES": { sigla: "MUNICIPAL", Icon: Landmark },
   "SERVICIOS MEDICOS UNIVERSITARIOS": { sigla: "UNIVERSITARIO", Icon: GraduationCap },
+  "INSTITUTO NACIONAL DE ESTADÍSTICA Y GEOGRÁFICA": { sigla: "INEGI", Icon: Landmark },
   "CENTROS DE INTEGRACION JUVENIL": { sigla: "CIJ", Icon: Users },
 };
 export const instInfo = (nombre) => INSTITUCIONES[nombre] || { sigla: nombre.split(/\s+/).filter((w) => w.length > 2).map((w) => w[0]).join(""), Icon: Activity };

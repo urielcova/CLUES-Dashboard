@@ -172,7 +172,7 @@ export function FichaUnidad({ u, userPos, km, esCercana, onClose, onVerMapa }) {
               <div className="overflow-hidden rounded-xl border border-neutral-200">
                 {ordenDias.map((d) => (
                   <div key={d} className={`flex items-center justify-between px-4 py-2.5 text-sm ${d === hoy ? "bg-dorado/10 font-semibold" : "odd:bg-neutral-50"}`}>
-                    <span className="flex items-center gap-2">{DIAS[d]} {d === hoy && <span className="rounded bg-dorado px-1.5 text-[10px] font-bold uppercase text-white">Hoy</span>}</span>
+                    <span className="flex items-center gap-2">{DIAS[d]} {d === hoy && <span className="rounded bg-dorado px-1.5 text-[10px] font-bold uppercase text-tinta">Hoy</span>}</span>
                     <span className={det.horario[d].length ? "tabular-nums text-neutral-800" : "text-neutral-400"}>
                       {det.horario[d].length ? det.horario[d].map(rango).join(" · ") : "Cerrado"}
                     </span>
@@ -186,7 +186,7 @@ export function FichaUnidad({ u, userPos, km, esCercana, onClose, onVerMapa }) {
             <div className="space-y-3">
               {Object.entries(det.servicios.reduce((acc, x) => ((acc[x.area] ??= []).push(x), acc), {})).map(([area, xs]) => (
                 <div key={area}>
-                  <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-dorado">{titleCase(area)}</p>
+                  <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-doradoOscuro">{titleCase(area)}</p>
                   <ul className="space-y-1.5">
                     {xs.map((x, i) => (
                       <li key={i} className="rounded-lg border border-neutral-200 px-3 py-2 text-sm">

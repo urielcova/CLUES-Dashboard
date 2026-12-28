@@ -31,11 +31,12 @@ export function MultiSelect({ label, options, selected, onChange, placeholder, b
   const resumen = !selected.length ? placeholder : selected.length === 1 ? porValor.get(selected[0])?.label || selected[0] : `${selected.length} seleccionados`;
   return (
     <div className="relative block" ref={ref}>
-      <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-white/70">{label}</span>
+      <span className="mb-1.5 block text-[13px] font-semibold text-white/85">{label}</span>
       <button
         type="button"
         onClick={() => setAbierto((v) => !v)}
         aria-expanded={abierto}
+        aria-label={`${label}: ${resumen}`}
         className={`flex w-full items-center gap-2 rounded-lg border bg-white/95 px-3 py-2.5 text-left text-sm font-medium shadow-sm outline-none transition ${abierto ? "border-dorado ring-2 ring-dorado/60" : "border-white/15"} ${selected.length ? "text-neutral-900" : "text-neutral-500"}`}
       >
         <span className="min-w-0 flex-1 truncate">{resumen}</span>
@@ -55,7 +56,7 @@ export function MultiSelect({ label, options, selected, onChange, placeholder, b
             </button>
             <button type="button" onClick={() => onChange([])} className="font-semibold text-neutral-500 hover:underline" disabled={!selected.length}>Quitar selección</button>
           </div>
-          <ul className="overflow-y-auto overscroll-contain py-1" style={{ maxHeight: "min(320px, 55vh)" }} role="listbox" aria-multiselectable="true">
+          <ul className="overflow-y-auto overscroll-contain py-1" style={{ maxHeight: "min(320px, 55vh)" }} aria-label={label}>
             {visibles.slice(0, MAX).map((o) => (
               <li key={o.value}>
                 <label className="flex cursor-pointer items-start gap-2.5 px-3 py-2 text-sm hover:bg-dorado/10">
@@ -91,7 +92,7 @@ export function MultiSelect({ label, options, selected, onChange, placeholder, b
 export function SelectFiltro({ label, value, onChange, options, todos, fmt = (o) => o }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-white/70">{label}</span>
+      <span className="mb-1.5 block text-[13px] font-semibold text-white/85">{label}</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -107,26 +108,12 @@ export function SelectFiltro({ label, value, onChange, options, todos, fmt = (o)
   );
 }
 
-export function KpiCard({ Icon, titulo, valor, detalle, color }) {
-  return (
-    <div className="rounded-2xl bg-white px-3 pb-3 pt-3.5 text-center shadow-[0_6px_24px_-8px_rgba(60,20,35,0.18)] sm:px-5 sm:pb-4 sm:pt-5">
-      <Icon className="mx-auto hidden h-8 w-8 text-dorado sm:block" style={{ width: 32, height: 32 }} strokeWidth={1.4} />
-      <p className="flex items-center justify-center gap-1.5 border-b border-neutral-200 pb-1.5 text-[13px] font-medium text-guinda sm:mt-2 sm:text-[15px]">
-        {color && <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />}
-        {titulo}
-      </p>
-      <p className="mt-1.5 border-b-2 border-dorado pb-1 text-xl font-semibold tabular-nums text-neutral-800 sm:mt-2 sm:text-2xl">{valor}</p>
-      <p className="mt-1 text-[11px] text-neutral-500 sm:text-xs">{detalle}</p>
-    </div>
-  );
-}
-
 export function UnidadCard({ u, activa, distancia, onClick }) {
   const sinCoord = u.LATITUD == null;
   return (
     <button
       onClick={onClick}
-      className={`group flex w-full min-w-0 items-start gap-2.5 rounded-xl border bg-white p-3 text-left min-[360px]:gap-3 transition hover:-translate-y-0.5 hover:shadow-md sm:p-3.5 ${
+      className={`group flex w-full min-w-0 items-start gap-2.5 rounded-xl border bg-white p-3 text-left min-[360px]:gap-3 transition-colors hover:border-guinda/40 sm:p-3.5 ${
         activa ? "border-dorado ring-2 ring-dorado/40" : "border-neutral-200/80"
       }`}
     >
@@ -139,8 +126,8 @@ export function UnidadCard({ u, activa, distancia, onClick }) {
           {sinCoord && <span className="ml-auto flex shrink-0 items-center gap-1 text-[11px]" style={{ color: CALIDAD[u._calidad].c }}><MapPinOff style={{ width: 14, height: 14 }} /> {u._calidad === 4 ? "Fuera de entidad" : "Sin coord."}</span>}
         </span>
         <span className="mt-1 block text-sm font-semibold leading-snug text-neutral-800 group-hover:text-guinda">{titleCase(u["NOMBRE DE LA UNIDAD"])}</span>
-        <span className="mt-0.5 block text-xs text-neutral-500">
-          {titleCase(u.MUNICIPIO)}, {titleCase(u.ENTIDAD)} · <span className="inline-flex items-center gap-1 font-medium text-neutral-700"><NivelIcono nivel={u["NIVEL ATENCION"]} size={11} />{titleCase(u["NIVEL ATENCION"])}</span>
+        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-neutral-600">
+          <span>{titleCase(u.MUNICIPIO)}, {titleCase(u.ENTIDAD)}</span> <span className="inline-flex items-center gap-1 font-medium text-neutral-700"><NivelIcono nivel={u["NIVEL ATENCION"]} size={11} />{titleCase(u["NIVEL ATENCION"])}</span>
         </span>
         {(u._calidad === 1 || u._calidad === 2 || u._calidad === 6) && (
           <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold" style={{ color: CALIDAD[u._calidad].c }}>
