@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, entidadesGeo, municipiosGeo } from "../datos";
+import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, entidadesGeo, municipiosGeo, paisesGeo } from "../datos";
 import { C, OSM_TILES, instInfo } from "../instituciones";
 import { ZOOM_SIN_GRUPOS, crearCapaPuntos } from "./capaPuntos";
-import { crearCapaMarco } from "./capaMarco";
+import { VIAS_RNC, crearCapaMarco } from "./capaMarco";
 import { ICO_EXPAND, ICO_GMAPS, ICO_LOCATE, makePin, popupHtml, popupOpts } from "./leaflet";
 import { esc, fmtN, fold, titleCase, normEntidad } from "../util";
+
+const PAISES_LBL = [["Estados Unidos", 31.1, -98.4], ["Guatemala", 15.3, -90.4], ["Honduras", 14.8, -86.7], ["Cuba", 21.6, -78.6], ["Belice", 17.1, -88.1], ["El Salvador", 13.4, -88.9], ["Nicaragua", 12.8, -85.1]];
 
 export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, pickMode, onPick, entidades = [], municipios = [], onTilesStatus, tilesOk, onDetalle, onMapReady, onLocate, ampliado, onAmpliar, onPopup, sombra, puntosZona = [], geoKey = "", onVista, visible = true }) {
   const [entFC, setEntFC] = useState(null);
   const [munFC, setMunFC] = useState(null);
   const [zoom, setZoom] = useState(5);
   const [vista, setVista] = useState(0);
+  const [capas, setCapas] = useState({ vias: false, casetas: false }); // Red Nacional de Caminos, encima de cualquier mapa base
   const pendiente = useRef(null); // acción a ejecutar cuando el mapa vuelva a ser visible
   const setEntF = useMemo(() => new Set(entidades.map((e) => fold(e))), [entidades]);
   const setMunF = useMemo(() => new Set(municipios.map((k) => fold(k))), [municipios]);
@@ -47,9 +50,12 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
         return [i + 1, a, b, c, d];
       });
     });
-    // Referencias para orientarse sin mapa de calles (se construyen solo si hacen falta)
-    lyr.current.cargarReferencia = null;
-      // Referencias para orientarse sin mapa de calles: lagos y ríos (Natural Earth)
+    // Países vecinos (OpenStreetMap), debajo de las entidades: solo si no hay mapa de calles
+    map.createPane("paises").style.zIndex = 140;
+    lyr.current.cargarPaises = () => paisesGeo().then((ps) => {
+      L.polygon(ps.map((p) => p.anillos.map((r) => [r.map(([x, y]) => [y, x])])).flat(), { pane: "paises", renderer: L.canvas({ padding: 0.3, pane: "paises" }), interactive: false, color: "#cbc3b4", weight: 1, fillColor: "#e9e4da", fillOpacity: 1, smoothFactor: 1 }).addTo(base);
+    });
+    // Referencias para orientarse sin mapa de calles: lagos y ríos (Natural Earth)
     lyr.current.cargarReferencia = () => capaReferencia().then((R) => {
         const opt = { pane: "fondo", renderer: fondoCanvas, interactive: false };
         // las localidades vienen del Marco Geoestadístico y las carreteras de la Red Nacional de Caminos (capaMarco)
@@ -95,7 +101,15 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     [calles, satImg, gCalles, gSat].forEach((t) => t.on("tileload", () => { if (!cargadas++) onTilesStatus(true); }));
     calles.addTo(map);
     vigilar();
-    L.control.layers({ "Calles (OpenStreetMap)": calles, "Satélite (Esri)": satelite, "Google Calles": gCalles, "Google Satélite": gSat, "INEGI (Marco Geoestadístico)": soloInegi }, null, { position: "topright", collapsed: true }).addTo(map);
+    // Capas extra: gobiernan a capaMarco (que dibuja); aquí solo se guarda si están activas
+    const capaVias = L.layerGroup(), capaCasetas = L.layerGroup();
+    lyr.current.capaVias = capaVias;
+    capaVias.on("add remove", (e) => { lyr.current.viasAuto = false; setCapas((c) => ({ ...c, vias: e.type === "add" })); });
+    capaCasetas.on("add remove", (e) => setCapas((c) => ({ ...c, casetas: e.type === "add" })));
+    L.control.layers({ "Calles (OpenStreetMap)": calles, "Satélite (Esri)": satelite, "Google Calles": gCalles, "Google Satélite": gSat, "INEGI (Marco Geoestadístico)": soloInegi }, {
+      [`Carreteras y caminos<span class="clues-capa-nota">${[[0, "cuota"], [1, "federal"], [2, "estatal"], [5, "camino"]].map(([c, t]) => `<i style="background:${VIAS_RNC[c][1]}"></i>${t}`).join(" ")}</span>`]: capaVias,
+      "Casetas de cobro": capaCasetas,
+    }, { position: "topright", collapsed: true }).addTo(map);
     map.on("baselayerchange", (e) => { if (e.layer === soloInegi) { clearTimeout(tDet); onTilesStatus(false, "manual"); } else vigilar(); });
     L.control.scale({ imperial: false, position: "bottomleft", maxWidth: 110 }).addTo(map);
 
@@ -139,7 +153,14 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
       const p = live.current;
       if (p.pickMode) { p.onPick(e.latlng.lat, e.latlng.lng); return; }
       const h = puntos.hit(e.containerPoint, tol);
-      if (!h) return;
+      if (!h) {
+        const k = lyr.current.marco?.caseta(e.containerPoint, tol);
+        if (k) {
+          const pesos = (n) => `$${fmtN(n)}`;
+          L.popup(popupOpts()).setLatLng([k.lat, k.lng]).setContent(`<div class="bg-guinda px-3.5 py-2 text-[13px] font-bold text-white" style="padding-right:30px">Caseta de cobro${k.nombre ? `: ${esc(k.nombre)}` : ""}</div><div class="px-3.5 py-2.5 text-[12.5px] text-neutral-800">${k.max ? `<b>${k.min === k.max ? pesos(k.max) : `De ${pesos(k.min)} a ${pesos(k.max)}`}</b> por automóvil<br>` : ""}Opera: ${esc(k.adm)}<div style="margin-top:6px;font-size:11px;color:#666">Tarifa registrada en la Red Nacional de Caminos 2026; puede haber cambiado.</div></div>`).openOn(map);
+        }
+        return;
+      }
       if (h.tipo === "punto") {
         const u = h.u;
         L.popup(popupOpts()).setLatLng([u.LATITUD, u.LONGITUD]).setContent(popupHtml(u, p.distancias.get(u.CLUES))).openOn(map);
@@ -161,7 +182,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
         if (raf) return;
         raf = requestAnimationFrame(() => {
           raf = 0;
-          const over = !live.current.pickMode && puntos.hit(e.containerPoint, tol);
+          const over = !live.current.pickMode && (puntos.hit(e.containerPoint, tol) || lyr.current.marco?.caseta(e.containerPoint, tol));
           map.getContainer().style.cursor = live.current.pickMode ? "crosshair" : over ? "pointer" : "";
         });
       });
@@ -192,7 +213,10 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
   useEffect(() => {
     const map = mapRef.current;
     if (!L || !map) return;
-    if (tilesOk === false) {
+    const base = tilesOk === false, modo = { base, ...capas };
+    const { marco: previa } = lyr.current;
+    if (previa && map.hasLayer(previa)) map.removeLayer(previa);
+    if (base || capas.vias || capas.casetas) {
       if (!lyr.current.marco) {
         const Capa = crearCapaMarco(L, (b) => (lyr.current.cajasEnt || [])
           .filter(([, a, s, c, n]) => c >= b.getWest() && a <= b.getEast() && n >= b.getSouth() && s <= b.getNorth())
@@ -200,8 +224,16 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
           .sort((x, y) => y[1] - x[1]).map(([e]) => e));
         lyr.current.marco = new Capa();
       }
-      if (!map.hasLayer(lyr.current.marco)) lyr.current.marco.addTo(map);
-    } else if (lyr.current.marco && map.hasLayer(lyr.current.marco)) map.removeLayer(lyr.current.marco);
+      lyr.current.marco.fijarModo(modo);
+      lyr.current.marco.addTo(map);
+    }
+  }, [L, tilesOk, capas]);
+  // En el mapa base INEGI las carreteras se activan solas; al volver a un mapa con calles se quitan, salvo que se hayan pedido
+  useEffect(() => {
+    const map = mapRef.current, { capaVias } = lyr.current;
+    if (!map || !capaVias) return;
+    if (tilesOk === false && !map.hasLayer(capaVias)) { capaVias.addTo(map); lyr.current.viasAuto = true; }
+    else if (tilesOk === true && lyr.current.viasAuto) map.removeLayer(capaVias);
   }, [L, tilesOk]);
 
   // Municipios INEGI: se cargan al elegir una entidad o al acercarse (zoom ≥ 8)
@@ -209,7 +241,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
   const [localidades, setLocalidades] = useState(null);
   useEffect(() => {
     if (tilesOk !== false || localidades) return;
-    if (!lyr.current.refHecha && lyr.current.cargarReferencia) { lyr.current.refHecha = true; lyr.current.cargarReferencia(); }
+    if (!lyr.current.refHecha && lyr.current.cargarReferencia) { lyr.current.refHecha = true; lyr.current.cargarReferencia(); lyr.current.cargarPaises().catch(() => {}); }
     capaReferencia().then((R) => setLocalidades(R.localidades));
   }, [tilesOk, localidades]);
 
@@ -234,6 +266,12 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
         if (puestas.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) continue;
         puestas.push(r);
         lbl(la, lo, txt, "clues-lbl clues-lbl-ent");
+      }
+      for (const [txt, la, lo] of PAISES_LBL) {
+        const p = map.project([la, lo], zoom), w = txt.length * 3.9 + 4, r = [p.x - w, p.y - 9, p.x + w, p.y + 9];
+        if (puestas.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) continue;
+        puestas.push(r);
+        lbl(la, lo, txt, "clues-lbl clues-lbl-pais");
       }
     } else if (localidades && zoom < 8) { // desde zoom 8 los nombres los dibuja el mapa base INEGI (capaMarco)
       // Localidades (centro de sus unidades CLUES verificadas), por importancia y sin encimarse

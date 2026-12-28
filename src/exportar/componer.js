@@ -2,7 +2,8 @@
    el PNG de alta resolución y el SVG (vía SvgCtx). Proyección: equirectangular con corrección
    cos(latitud central) — coordenadas WGS 84 (EPSG:4326). */
 import { C, INST_COLOR, NIVEL_COLOR, instInfo, trazarForma } from "../instituciones";
-import { fold, titleCase, fmtN } from "../util";
+import { claveDeUnidad } from "../datos";
+import { fold, nomEnt, titleCase, fmtN } from "../util";
 import { claseDe, clasificar } from "./clasificar";
 import { esOscuro, paletaCat, paletaSec, rampa } from "./paletas";
 
@@ -37,6 +38,7 @@ const fuenteT = (px, peso = 800) => `${peso} ${Math.round(px * ESC_T * 10) / 10}
 export const MEXICO_BBOX = [-118.6, 14.3, -86.5, 32.9];
 const GRIS_FUERA = "#d3d5d7";
 const CREMA = "#f7f4ef";
+const PAIS = "#e9e4da", PAIS_BORDE = "#cbc3b4"; // países vecinos: más cálido que «sin unidades» y que las entidades fuera del área
 
 export const FORMATOS = [
   { id: "16x9", nombre: "Diapositiva 16:9", w: 1920, h: 1080 },
@@ -94,10 +96,10 @@ export function preparar(g, o) {
   } else bbox = nacional ? MEXICO_BBOX : bboxDe(munsEstudio);
 
   // conteo por municipio (con todas las unidades filtradas, tengan o no coordenadas)
-  const conteo = new Map();
-  for (const u of unidades) { const k = claveMun(u.ENTIDAD, u.MUNICIPIO); conteo.set(k, (conteo.get(k) || 0) + 1); }
+  const conteo = new Map(), claveU = claveDeUnidad(munFC);
+  for (const u of unidades) { const k = claveU(u); conteo.set(k, (conteo.get(k) || 0) + 1); }
 
-  const relleno = new Map(); // clave municipio → color
+  const relleno = new Map(); // CVEGEO → color
   const leyendaMun = [];
   let tituloMun = "";
   if (o.municipios === "concentracion") {
@@ -105,7 +107,7 @@ export function preparar(g, o) {
     const tasa = o.medida === "tasa" && !!g.pob; // por cada 10 mil habitantes; NaN = municipio sin dato de población
     const continua = tasa || o.medida === "densidad";
     for (const f of munsEstudio) {
-      const k = claveMun(f.properties.ent, f.properties.mun);
+      const k = f.properties.key;
       const n = conteo.get(k) || 0;
       const hab = tasa ? g.pob.mun.get(f.properties.key) : 0;
       valor.set(k, tasa ? (hab ? (n / hab) * 10000 : NaN) : o.medida === "densidad" ? (n ? (n / Math.max(areaKm2(f), 1)) * 1000 : 0) : n);
@@ -129,7 +131,7 @@ export function preparar(g, o) {
   if (o.municipios === "jurisdiccion") {
     const orden = new Map();
     for (const f of munsEstudio) {
-      const j = jurPorMun?.get(claveMun(f.properties.ent, f.properties.mun));
+      const j = jurPorMun?.get(f.properties.key);
       if (j && !orden.has(j.clave)) orden.set(j.clave, { ...j, lat: 0, lng: 0, n: 0 });
       if (j) { const r = orden.get(j.clave); r.lat += f.properties.lat; r.lng += f.properties.lng; r.n++; }
     }
@@ -138,7 +140,7 @@ export function preparar(g, o) {
     lista.forEach((j, i) => { j.color = pal[i % pal.length]; j.lat /= j.n; j.lng /= j.n; jurs.push(j); });
     const color = new Map(lista.map((j) => [j.clave, j.color]));
     for (const f of munsEstudio) {
-      const k = claveMun(f.properties.ent, f.properties.mun);
+      const k = f.properties.key;
       const j = jurPorMun?.get(k);
       relleno.set(k, j ? color.get(j.clave) : "#e5e5e5");
     }
@@ -154,7 +156,7 @@ export function preparar(g, o) {
     const vistos = new Map(); // clave del segmento → jurisdicción (o null si ya es interno)
     const borde = new Map();
     for (const f of munsEstudio) {
-      const j = jurPorMun.get(claveMun(f.properties.ent, f.properties.mun))?.clave || "?";
+      const j = jurPorMun.get(f.properties.key)?.clave || "?";
       for (const p of f.geometry.coordinates)
         for (const r of p)
           for (let i = 0; i < r.length; i++) {
@@ -360,6 +362,10 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   ctx.fillRect(R.x, R.y, R.w, R.h);
   ctx.lineJoin = "round";
 
+  // 0) Países vecinos: México se dibuja encima, así que en la frontera manda el trazo de INEGI
+  const conPaises = o.elementos.paises !== false && g.paises?.length > 0;
+  if (conPaises) dibujarPaises(ctx, R, u, g, pr);
+
   // 1) México fuera del área de estudio (gris)
   trazarFeatures(ctx, g.entFC.features, pr);
   ctx.fillStyle = prep.nacional ? CREMA : GRIS_FUERA;
@@ -378,7 +384,7 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   } else {
     const porColor = new Map();
     for (const f of prep.munsEstudio) {
-      const c = prep.relleno.get(claveMun(f.properties.ent, f.properties.mun)) || "#f2f2f2";
+      const c = prep.relleno.get(f.properties.key) || "#f2f2f2";
       if (!porColor.has(c)) porColor.set(c, []);
       porColor.get(c).push(f);
     }
@@ -497,6 +503,17 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
     dibujar([4, 3, 2, 1, 0], false);
   }
 
+  // 2e) Casetas de cobro (Red Nacional de Caminos): cuadro blanco con «$»; a escala nacional, solo el cuadro
+  const casetas = [];
+  if (o.ref?.casetas && g.casetas) {
+    const r = (prep.nacional ? 0.32 : 0.72) * u;
+    for (const k of g.casetas) { const [x, y] = pr(k.lng, k.lat); if (x > R.x && x < R.x + R.w && y > R.y && y < R.y + R.h && !casetas.some((c) => Math.abs(c[0] - x) < 1.7 * r && Math.abs(c[1] - y) < 1.7 * r)) casetas.push([x, y, r]); } // las de un mismo cruce se dibujan una vez
+    ctx.beginPath();
+    for (const [x, y] of casetas) ctx.rect(x - r, y - r, 2 * r, 2 * r);
+    ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = CASETA; ctx.lineWidth = r * 0.32; ctx.stroke();
+    if (!prep.nacional) { ctx.font = `800 ${r * 1.45}px ${FAM_X}`; ctx.fillStyle = CASETA; ctx.textAlign = "center"; ctx.textBaseline = "middle"; for (const [x, y] of casetas) ctx.fillText("$", x, y + r * 0.06); }
+  }
+
   // 3) Límites estatales y contorno del área de estudio
   if (!prep.nacional) {
     trazarFeatures(ctx, prep.entEstudio, pr);
@@ -579,6 +596,10 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   //    Cada nombre prueba su posición y varias alternativas alrededor; si ninguna está libre, se omite.
   const ocupado = [];
   const choca = (c) => ocupado.some((q) => c[0] < q[2] && c[2] > q[0] && c[1] < q[3] && c[3] > q[1]);
+  // norte, escala y leyenda van encima del mapa: ningún nombre debe quedar debajo
+  if (o.elementos.norte) { const nx = esquinaLeyenda === "sup-der" ? R.x + 4 * u : R.x + R.w - 5.5 * u; ocupado.push([nx - 3 * u, R.y, nx + 3.4 * u, R.y + 12.2 * u]); }
+  if (o.elementos.escala) ocupado.push(esquinaLeyenda === "inf-izq" ? [R.x + R.w * 0.76 - 8 * u, R.y + R.h - 7.5 * u, R.x + R.w, R.y + R.h] : [R.x, R.y + R.h - 7.5 * u, R.x + R.w * 0.24 + 7 * u, R.y + R.h]);
+  if (esquinaLeyenda) { const c = cajaLeyenda(ctx, R, u, g, o, prep); ocupado.push([c.x, c.y, c.x + c.w, c.y + c.h]); }
   const dentroMapa = (c) => c[0] >= R.x && c[2] <= R.x + R.w && c[1] >= R.y && c[3] <= R.y + R.h;
   if (o.puntos.ver) {
     const rp = o.puntos.tam * u * 0.11 + 0.15 * u;
@@ -587,6 +608,7 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   const rsSel = Math.max(1.7 * u, o.puntos.tam * u * 0.24) * (o.tamSel || 1) * (o.etiquetaSel === "numero" ? 1 : 0.8);
   for (const p of seleccion) { if (p.LATITUD == null) continue; const [x, y] = pr(p.LONGITUD, p.LATITUD); ocupado.push([x - rsSel, y - rsSel, x + rsSel, y + rsSel]); }
   if (prep.saludComp) { const rc = Math.max(0.7 * u, o.puntos.tam * u * 0.13); for (const sv of prep.saludComp) { const [x, y] = pr(sv.lng, sv.lat); ocupado.push([x - rc, y - rc, x + rc, y + rc]); } }
+  for (const [x, y, r] of casetas) ocupado.push([x - r, y - r, x + r, y + r]);
   // nombres de los establecimientos de interés (se reservan primero: tienen prioridad)
   const nombresSel = [];
   if (o.etiquetaSel === "nombre" || o.etiquetaSel === "clues") {
@@ -679,6 +701,8 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
         if (colocar(c.nombre, x, y, 1.2 * u, 600, "#57534e")) { vistos.add(k); n++; }
       }
   }
+  // países vecinos: nombre centrado en el tramo despejado más ancho de lo que se alcanza a ver
+  if (conPaises && o.etiquetas.paises !== false) nombresPaises(ctx, R, u, g, pr, ocupado);
   // números de carretera: al final, para que los nombres de lugares tengan prioridad
   if (o.ref?.numeros && vias.length) {
     const previos = new Map(), todos = [];
@@ -771,6 +795,7 @@ function trazarAnillos(ctx, anillos, pr, cerrar, tol = 0.6, abierta = false) {
     if (cerrar || !abierta) ctx.lineTo(x0, y0); // closePath() es muy lento en trazos con miles de anillos
   }
 }
+const CASETA = "#7c2d12";
 /* Red Nacional de Caminos, por clase: [color, grosor en unidades de diseño, texto de la leyenda] */
 const VIAS = [
   ["#c2410c", 0.34, "Carretera de cuota"],
@@ -794,6 +819,57 @@ function viasVisibles(g, o, bbox, nacional) {
   for (const v of R.nac || []) if (clases.has(v.clase) && !R.ent?.has(v.ent) && ve(v)) out.push(v);
   for (const l of R.ent?.values() || []) for (const v of l) if (clases.has(v.clase) && ve(v)) out.push(v);
   return out;
+}
+/* Países vecinos (OpenStreetMap), omitiendo lo que queda fuera del recuadro */
+function paisesVisibles(g, pr, R) {
+  const [a, d] = pr.inv(R.x, R.y), [c, b] = pr.inv(R.x + R.w, R.y + R.h);
+  return (g.paises || []).filter((p) => p.bb[2] >= a && p.bb[0] <= c && p.bb[3] >= b && p.bb[1] <= d);
+}
+function dibujarPaises(ctx, R, u, g, pr, borde = true) {
+  ctx.beginPath();
+  for (const p of paisesVisibles(g, pr, R)) trazarAnillos(ctx, p.anillos, pr, true, 0.5);
+  ctx.fillStyle = PAIS; ctx.fill();
+  if (borde) { ctx.strokeStyle = PAIS_BORDE; ctx.lineWidth = 0.12 * u; ctx.stroke(); }
+}
+/* Nombre de cada país donde sí cabe: se recorre el recuadro por renglones y se busca el tramo del país (puede
+   salirse un poco al mar, nunca a otro país ni a México) sin chocar con lo ya dibujado */
+function nombresPaises(ctx, R, u, g, pr, ocupado) {
+  const px = 1.5 * u, alto = px * 1.3 * ESC_T, filas = Math.min(60, Math.floor(R.h / alto));
+  const zonas = [...paisesVisibles(g, pr, R).map((p) => ({ nombre: p.nombre, anillos: p.anillos })), { nombre: null, anillos: g.entFC.features.flatMap((f) => f.geometry.coordinates.flat()) }];
+  for (const z of zonas) z.xy = z.anillos.map((r) => r.map(([x, y]) => pr(x, y)));
+  const cruces = (z, y) => { // tramos [x0, x1] del renglón dentro del territorio
+    const xs = [];
+    for (const r of z.xy) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > y !== r[j][1] > y) xs.push(((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]);
+    xs.sort((a, b) => a - b);
+    const t = [];
+    for (let i = 0; i + 1 < xs.length; i += 2) t.push([Math.max(R.x, xs[i]), Math.min(R.x + R.w, xs[i + 1])]);
+    return t.filter(([a, b]) => b > a);
+  };
+  const renglones = [];
+  for (let i = 0; i < filas; i++) { const y = R.y + alto * (i + 0.75); if (y + alto / 2 < R.y + R.h) renglones.push([y, zonas.map((z) => [y - alto * 0.4, y, y + alto * 0.4].map((yy) => cruces(z, yy)))]); }
+  ctx.font = fuente(px, 600);
+  zonas.forEach((z, n) => {
+    if (!z.nombre) return;
+    const w = ctx.measureText(z.nombre).width + 1.2 * u;
+    const cand = [];
+    for (const [y, porZona] of renglones)
+      for (const [a, b] of porZona[n][1]) {
+        const cx = (a + b) / 2, holgura = (b - a) / w;
+        if (holgura < 0.45) continue;
+        const c = [cx - w / 2, y - alto / 2, cx + w / 2, y + alto / 2];
+        if (c[0] < R.x || c[2] > R.x + R.w) continue;
+        if (porZona.some((tres, m) => m !== n && tres.some((ts) => ts.some(([p, q]) => p < c[2] && q > c[0])))) continue;
+        if (ocupado.some((q) => c[0] < q[2] && c[2] > q[0] && c[1] < q[3] && c[3] > q[1])) continue;
+        cand.push({ h: Math.min(holgura, 1.4), cx, y, c });
+      }
+    if (!cand.length) return;
+    // de los lugares posibles, el más holgado también hacia arriba y hacia abajo
+    for (const k of cand) k.p = k.h + 0.12 * cand.filter((q) => Math.abs(q.y - k.y) < alto * 3.5 && Math.abs(q.cx - k.cx) < w * 1.5).length;
+    const mejor = cand.reduce((a, b) => (b.p > a.p + 0.01 ? b : a));
+    ocupado.push(mejor.c);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#756c5e";
+    ctx.fillText(z.nombre, mejor.cx, mejor.y);
+  });
 }
 function trazarLineas(ctx, features, pr) {
   ctx.beginPath();
@@ -892,7 +968,9 @@ function dibujarInset(ctx, R, u, g, o, prep) {
   ctx.save();
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(R.x, R.y, R.w, R.h);
+  ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
   const pr = proyector(MEXICO_BBOX, { x: R.x + u, y: R.y + u, w: R.w - 2 * u, h: R.h - 2 * u });
+  if (o.elementos.paises !== false && g.paises) dibujarPaises(ctx, R, u, g, pr, false);
   trazarFeatures(ctx, g.entFC.features, pr);
   ctx.fillStyle = GRIS_FUERA; ctx.fill();
   ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 0.08 * u; ctx.stroke();
@@ -1037,20 +1115,28 @@ function medidor(real) {
   });
 }
 
-function dibujarLeyendaEnMapa(ctx, R, u, g, o, prep) {
+/* Caja de la leyenda dentro del mapa y escala de texto con la que cabe completa */
+function cajaLeyenda(ctx, R, u, g, o, prep) {
   const w = Math.min(Math.max(R.w * 0.34, 36 * u), R.w * 0.6), pad = 1.6 * u;
   const base = ESC_T;
-  let alto = 0;
+  let alto = 0, esc = base;
   for (const f of [1, 0.92, 0.85, 0.78, 0.7, 0.64]) {
     ESC_T = base * f;
     const r = dibujarLeyenda(medidor(ctx), { x: 0, w: w - 2 * pad }, 0, R.h * 0.7, u, g, o, prep, 1);
-    alto = r.y + pad;
+    alto = r.y + pad; esc = ESC_T;
     if (r.completo) break;
   }
+  ESC_T = base;
   const h = Math.min(alto + pad, R.h - 2 * u);
   const pos = o.posLeyenda;
   const x = pos.endsWith("izq") ? R.x + 1.2 * u : R.x + R.w - w - 1.2 * u;
   const y = pos.startsWith("sup") ? R.y + 1.2 * u : R.y + R.h - h - 1.2 * u;
+  return { x, y, w, h, pad, esc };
+}
+function dibujarLeyendaEnMapa(ctx, R, u, g, o, prep) {
+  const { x, y, w, h, pad, esc } = cajaLeyenda(ctx, R, u, g, o, prep);
+  const base = ESC_T;
+  ESC_T = esc;
   ctx.save();
   ctx.fillStyle = "rgba(255,255,255,0.9)";
   ctx.fillRect(x, y, w, h);
@@ -1061,6 +1147,13 @@ function dibujarLeyendaEnMapa(ctx, R, u, g, o, prep) {
 }
 
 function dibujarMarca(ctx, it, x, y, s, u) {
+  if (it.caseta) {
+    const r = s * 0.36, cx = x + s / 2, cy = y + s / 2;
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+    ctx.strokeStyle = CASETA; ctx.lineWidth = r * 0.28; ctx.strokeRect(cx - r, cy - r, 2 * r, 2 * r);
+    if (it.caseta === "$") { ctx.font = `800 ${r * 1.45}px ${FAM_X}`; ctx.fillStyle = CASETA; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("$", cx, cy + r * 0.06); ctx.textAlign = "left"; }
+    return;
+  }
   if (it.linea) {
     ctx.beginPath(); ctx.moveTo(x, y + s / 2); ctx.lineTo(x + s * 1.15, y + s / 2);
     ctx.lineCap = "round";
@@ -1138,7 +1231,9 @@ export function seccionesLeyenda(g, o, prep, conTextos = false) {
   }
   // solo los tipos de vía que de verdad aparecen en el encuadre
   const clasesVia = new Set(viasVisibles(g, o, aplicarVista(prep.bbox, o.vista), prep.nacional).map((v) => v.clase));
-  if (clasesVia.size) sec.push({ titulo: "Red Nacional de Caminos", items: [0, 1, 2, 3, 5].filter((c) => clasesVia.has(c)).map((c) => ({ linea: VIAS[c][0], grosor: Math.max(1.2, VIAS[c][1] * 11), texto: VIAS[c][2] })) });
+  const itemsVia = [0, 1, 2, 3, 5].filter((c) => clasesVia.has(c)).map((c) => ({ linea: VIAS[c][0], grosor: Math.max(1.2, VIAS[c][1] * 11), texto: VIAS[c][2] }));
+  if (o.ref?.casetas && g.casetas) itemsVia.push({ caseta: prep.nacional ? "□" : "$", texto: "Caseta de cobro" });
+  if (itemsVia.length) sec.push({ titulo: "Red Nacional de Caminos", items: itemsVia });
   if (prep.saludComp) {
     if (o.det.salud === "comparar") {
       const sin = prep.saludComp.filter((x) => !x.con).length;
@@ -1191,14 +1286,14 @@ export function seccionesLeyenda(g, o, prep, conTextos = false) {
 
 function notasTexto(g, o, prep) {
   const out = [];
-  const ents = [...new Set(prep.munsEstudio.map((f) => titleCase(f.properties.ent)))].sort((a, b) => a.localeCompare(b, "es"));
+  const ents = [...new Set(prep.munsEstudio.map((f) => nomEnt(f.properties.ent)))].sort((a, b) => a.localeCompare(b, "es"));
   const nMun = `${fmtN(prep.munsEstudio.length)} municipio${prep.munsEstudio.length === 1 ? "" : "s"}`;
   out.push([`Área de estudio: ${prep.nacional ? "República Mexicana" : `${ents.length === 1 ? ents[0] : `${ents.length} entidades`} · ${nMun}`}`, true]);
   out.push([`Establecimientos mostrados: ${fmtN(prep.puntos.length)}${g.unidades.length > prep.puntos.length && !o.soloSeleccion ? ` (${fmtN(g.unidades.length - prep.puntos.length)} sin ubicación confiable)` : ""}`, false]);
   if (!prep.nacional && ents.length > 1 && ents.length <= 12) out.push([`Entidades: ${ents.join(", ")}`, false]);
   if (g.filtrosTexto) out.push([`Filtros: ${g.filtrosTexto}`, false]);
   if (o.notas) out.push([o.notas, false]);
-  const ne = `${viasVisibles(g, o, aplicarVista(prep.bbox, o.vista), prep.nacional).length ? "; INEGI, SICT e IMT, Red Nacional de Caminos 2026" : ""}${o.ref?.agua ? "; Natural Earth (ríos y lagos)" : ""}`;
+  const ne = `${viasVisibles(g, o, aplicarVista(prep.bbox, o.vista), prep.nacional).length || (o.ref?.casetas && g.casetas) ? "; INEGI, SICT e IMT, Red Nacional de Caminos 2026" : ""}${o.ref?.agua ? "; Natural Earth (ríos y lagos)" : ""}${o.elementos.paises !== false && g.paises ? "; © colaboradores de OpenStreetMap (países vecinos)" : ""}`;
   if (prep.saludComp && o.det.salud === "comparar") out.push([`Comparación: servicios de salud del Marco Geoestadístico contra unidades CLUES del filtro, a ${o.det.radio || 300} m en línea recta.`, false]);
   out.push([`Fuente: DGIS, Catálogo CLUES (corte ${g.corte}); INEGI, Marco Geoestadístico Integrado, Encuesta Intercensal 2025${o.municipios === "concentracion" && o.medida === "tasa" && g.pob ? "; INEGI, Censo de Población y Vivienda 2020 (población)" : ""}${ne}. SRC: EPSG:4326 – WGS 84.`, false]);
   return out;

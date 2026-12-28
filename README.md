@@ -6,10 +6,10 @@ Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (
 
 ## Qué incluye
 - Filtros múltiples (entidad, municipio, institución, nivel, calidad de coordenada) y exportación a CSV.
-- Mapa con botón «Ver CLUES en esta zona», mapa base INEGI (Marco Geoestadístico: localidades, manzanas y calles al acercarse; Red Nacional de Caminos: carreteras y caminos con grosor por tipo), sombreado fuera del filtro y «Encontrar CLUES más cercana».
+- Mapa con botón «Ver CLUES en esta zona», mapa base INEGI (Marco Geoestadístico: localidades, manzanas y calles al acercarse; países vecinos), capas extra de carreteras y caminos y de casetas de cobro sobre cualquier mapa base (Red Nacional de Caminos), sombreado fuera del filtro y «Encontrar CLUES más cercana».
 - Ficha por unidad con indicaciones en Google Maps.
 - Panel **Catálogo** para revisar y cargar un archivo nuevo (clic o arrastrar).
-- Pestaña **Mapear** (también en la barra inferior del celular) para presentaciones con los filtros activos: formatos 16:9, 4:3, cuadrado, vertical y carta; concentración de unidades por municipio (conteo o densidad, cuantiles / Jenks / intervalos iguales) o jurisdicciones sanitarias; 19 fuentes, tamaño y color del texto; paletas generales, institucionales, por padecimiento, aptas para daltonismo y personalizadas (con opción de invertir); tamaño, color y forma de los puntos; establecimientos de interés numerados; leyenda, mapa de ubicación, norte, escala y fuente. Capas de referencia (carreteras, ríos, zonas urbanas, localidades), contorno de jurisdicciones, áreas de cobertura por distancia y mapa de calor; logo propio; leyenda al lado o dentro del mapa con textos editables; encuadre manual (arrastrar y acercar). Descarga en PNG (hasta 3×) o SVG editable, o copia directa al portapapeles. También genera un ZIP con un mapa por entidad o por jurisdicción.
+- Pestaña **Mapear** (también en la barra inferior del celular) para presentaciones con los filtros activos. Se organiza en cuatro pestañas: *Contenido* (qué se muestra), *Capas* (sobre qué), *Diseño* (cómo se ve) y *Descargar*; cada sección indica en su encabezado qué tiene activo. Incluye formatos 16:9, 4:3, cuadrado, vertical y carta; concentración de unidades por municipio (conteo, por 10 mil habitantes o por 1,000 km²; cuantiles / Jenks / intervalos iguales) o jurisdicciones sanitarias; 19 fuentes, tamaño y color del texto; paletas generales, institucionales, por padecimiento, aptas para daltonismo y personalizadas (con opción de invertir); tamaño, color y forma de los puntos; establecimientos de interés; leyenda, mapa de ubicación, norte, escala y fuente. Capas de referencia (países vecinos, carreteras y caminos, casetas de cobro, ríos, zonas urbanas, localidades), contorno de jurisdicciones, áreas de cobertura por distancia y mapa de calor; logo propio; leyenda al lado o dentro del mapa con textos editables; encuadre manual (arrastrar y acercar). Descarga en PNG (hasta 3×) o SVG editable, o copia directa al portapapeles. También genera un ZIP con un mapa por entidad o por jurisdicción.
 
 ## Archivos
 | Ruta | Contenido |
@@ -17,7 +17,7 @@ Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (
 | `src/main.jsx`, `src/App.jsx` | Punto de entrada y carga del catálogo (publicado o subido) |
 | `src/Dashboard.jsx` | Tablero: filtros, resumen, mapa, lista y exportación |
 | `src/mapa/` | Mapa Leaflet (`MapaClues.jsx`), capa de puntos en canvas y popups |
-| `src/exportar/` | Pestaña «Exportar mapa»: composición (`componer.js`), paletas, clasificación y salida SVG |
+| `src/exportar/` | Pestaña «Mapear»: panel (`ExportarMapa.jsx`, `controles.jsx`), composición (`componer.js`), paletas, clasificación y salida SVG |
 | `src/componentes/` | Controles (`ui.jsx`), ficha de la unidad y panel de catálogo |
 | `src/datos.js`, `src/util.js` | Lectura de los datos comprimidos y utilidades (distancias, horarios, CSV, IndexedDB) |
 | `src/instituciones.jsx`, `src/estilos.js` | Instituciones, colores, logos y estilos propios |
@@ -27,8 +27,12 @@ Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (
 | `datos/*.gz` | Catálogo, detalles, límites INEGI, referencia y lector de Excel (gzip binario) |
 | `datos/marco/` | Marco Geoestadístico 2025: localidades amanzanadas, localidades rurales puntuales, y por entidad AGEB (`ageb/NN`) y municipios detallados (`mun/NN`); se cargan solo al usarse |
 | `scripts/marco/codificar.py` | Convierte los SHAPE del Marco Geoestadístico al formato del tablero (pasos en el propio archivo) |
-| `datos/rnc/` | Red Nacional de Caminos 2026: red nacional ligera (`nacional`) y detalle por entidad con enlaces y caminos (`ent/NN`) |
+| `scripts/marco/centros.py` | Corrige los centros de municipios que caen fuera de su territorio (posición de los nombres) |
+| `datos/rnc/` | Red Nacional de Caminos 2026: red nacional ligera (`nacional`) y detalle por entidad con enlaces y caminos (`ent/NN`) y casetas de cobro (`casetas`) |
 | `scripts/rnc/codificar.py` | Convierte el GeoPackage de la RNC al formato del tablero (liga de descarga y uso en el propio archivo) |
+| `scripts/rnc/casetas.py` | Extrae las casetas de cobro y su tarifa por automóvil del mismo GeoPackage |
+| `datos/paises.json.gz` | Países vecinos (OpenStreetMap), simplificados |
+| `scripts/paises/codificar.py` | Genera los países vecinos (liga de descarga y uso en el propio archivo) |
 | `datos/poblacion.json.gz` | Población municipal del Censo 2020, para las tasas por 10 mil habitantes (los municipios creados después se reconstruyen por localidad) |
 | `scripts/poblacion/codificar.py` | Genera la población municipal a partir del ITER 2020 (liga de descarga y uso en el propio archivo) |
 | `scripts/build.mjs` | Compilación |
@@ -52,6 +56,6 @@ npm run serve     # http://localhost:8080
 - DGIS, Catálogo CLUES (Secretaría de Salud).
 - INEGI, Marco Geoestadístico Integrado, Encuesta Intercensal 2025 (límites estatales y municipales, localidades y AGEB).
 - INEGI, Censo de Población y Vivienda 2020 (población municipal).
-- INEGI, SICT e IMT, Red Nacional de Caminos 2026 (carreteras, enlaces y caminos).
+- INEGI, SICT e IMT, Red Nacional de Caminos 2026 (carreteras, enlaces, caminos y casetas de cobro).
 - Natural Earth (ríos y lagos a escala nacional).
-- © colaboradores de OpenStreetMap; CARTO.
+- © colaboradores de OpenStreetMap, licencia ODbL (mapa de calles y países vecinos; estos últimos vía [geo-maps](https://github.com/simonepri/geo-maps)).
