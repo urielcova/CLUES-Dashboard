@@ -147,12 +147,50 @@ export const marcoMunDetalle = (cveEnt) => {
     _mMun.set(id, gunzipB64(blob(`m-mun-${id}`)).then((M) => { const r = anillosDe(M.g, M.q); return new Map(M.k.map((k, i) => [k, { type: "MultiPolygon", coordinates: r[i].map((a) => [a]) }])); }).catch((e) => { _mMun.delete(id); throw e; }));
   return _mMun.get(id);
 };
+/* Países de América sin México (© colaboradores de OpenStreetMap): contexto para que el país no parezca una isla */
+let _paises = null;
+export const paisesGeo = () =>
+  (_paises ??= gunzipB64(blob("d-pai")).then((P) => P.n.map((nombre, i) => {
+    const anillos = decodeLines(P.g[i], P.q);
+    let a = 180, b = 90, c = -180, d = -90;
+    for (const r of anillos) for (const [x, y] of r) { if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y; }
+    return { nombre, anillos, bb: [a, b, c, d] };
+  })).catch((e) => { _paises = null; throw e; }));
+
+/* Clave INEGI (CVEGEO) del municipio de una unidad. El catálogo solo trae el nombre y Oaxaca tiene dos «San Juan
+   Mixtepec» y dos «San Pedro Mixtepec»: en esos casos decide la coordenada registrada (sin coordenada, null). */
+let _claveUnidad = null;
+export function claveDeUnidad(munFC) {
+  if (_claveUnidad) return _claveUnidad;
+  const porNombre = new Map();
+  for (const f of munFC.features) { const k = fold(`${f.properties.ent}||${f.properties.mun}`); porNombre.set(k, [...(porNombre.get(k) || []), f]); }
+  const cache = new Map(); // "ENTIDAD||MUNICIPIO" tal como viene en el catálogo → municipios INEGI
+  const dentro = (f, x, y) => {
+    let si = false;
+    for (const p of f.geometry.coordinates) for (const r of p) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > y !== r[j][1] > y && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) si = !si;
+    return si;
+  };
+  return (_claveUnidad = (u) => {
+    const k = `${u.ENTIDAD}||${u.MUNICIPIO}`;
+    let fs = cache.get(k);
+    if (!fs) cache.set(k, (fs = porNombre.get(fold(k)) || []));
+    if (fs.length < 2) return fs[0]?.properties.key ?? null;
+    if (u._latReg == null) return null;
+    const f = fs.find((x) => dentro(x, u._lngReg, u._latReg))
+      || [...fs].sort((a, b) => Math.hypot(a.properties.lat - u._latReg, a.properties.lng - u._lngReg) - Math.hypot(b.properties.lat - u._latReg, b.properties.lng - u._lngReg))[0];
+    return f.properties.key;
+  });
+}
+
 /* Red Nacional de Caminos 2026 (INEGI, SICT, IMT). Clases: 0 cuota · 1 federal libre · 2 estatal, municipal u otra
    · 3 vialidad urbana principal · 4 enlace · 5 camino. La red nacional es ligera; el detalle va por entidad. */
 let _rnc = null;
 const _rncEnt = new Map();
 const viasDe = (R, ent) => { const g = lineasDe(R.g.map((f) => [f]), R.q); return R.c.map((clase, i) => ({ clase, num: R.d[i], nombre: R.n?.[i] || "", ent: ent || R.e[i], lineas: g[i] })); };
 export const rncNacional = () => (_rnc ??= gunzipB64(blob("r-nac")).then((R) => viasDe(R)).catch((e) => { _rnc = null; throw e; }));
+let _casetas = null;
+export const rncCasetas = () =>
+  (_casetas ??= gunzipB64(blob("r-cas")).then((K) => K.p.map(([la, lo, nombre, adm, min, max]) => ({ lat: la / K.q, lng: lo / K.q, nombre, adm, min, max }))).catch((e) => { _casetas = null; throw e; }));
 export const rncEntidad = (cveEnt) => {
   const id = String(cveEnt).padStart(2, "0");
   if (!_rncEnt.has(id)) _rncEnt.set(id, gunzipB64(blob(`r-ent-${id}`)).then((R) => viasDe(R, +cveEnt)).catch((e) => { _rncEnt.delete(id); throw e; }));

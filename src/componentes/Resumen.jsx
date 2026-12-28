@@ -3,12 +3,10 @@ import { ChevronRight, Database, MapPinOff, Presentation, UploadCloud } from "lu
 import { CALIDAD, municipiosGeo, poblacion } from "../datos";
 import { C, NivelIcono } from "../instituciones";
 import { NIVELES } from "../mapa/capaPuntos";
-import { fmtN, fold, titleCase } from "../util";
+import { fmtN, fold, nomEnt, titleCase } from "../util";
 
 const fmt1 = (x) => x.toLocaleString("es-MX", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const pct = (n, total) => (!total ? "0%" : n && n / total < 0.001 ? "<0.1%" : `${((n / total) * 100).toLocaleString("es-MX", { maximumFractionDigits: 1 })}%`);
-
-const nomEnt = (e) => (e === "MEXICO" ? "Estado de México" : titleCase(e)); // para no confundirlo con el país
 
 const Panel = ({ titulo, extra, children }) => (
   <section className="min-w-0 rounded-xl border border-neutral-200 bg-white p-4 sm:p-5">
@@ -43,11 +41,15 @@ export function Resumen({ filtrados, sinInst, sinLugar, cuenta, cuentaNivel, amb
   const total = filtrados.length;
   const alternar = (set) => (v) => set((a) => (a.includes(v) ? a.filter((x) => x !== v) : [...a, v]));
   const [pob, setPob] = useState(null);
-  const [claveDe, setClaveDe] = useState(null); // "ENTIDAD||MUNICIPIO" sin acentos → CVEGEO
+  const [claveDe, setClaveDe] = useState(null); // "ENTIDAD||MUNICIPIO" sin acentos → [CVEGEO]
   useEffect(() => {
     let vivo = true;
     Promise.all([poblacion(), municipiosGeo()])
-      .then(([p, m]) => { if (!vivo) return; setPob(p); setClaveDe(new Map(m.features.map((f) => [fold(`${f.properties.ent}||${f.properties.mun}`), f.properties.key]))); })
+      .then(([p, m]) => { if (!vivo) return; setPob(p); 
+        // nombre → claves: los municipios homónimos (Oaxaca) comparten fila, así que se suma su población
+        const claves = new Map();
+        for (const f of m.features) { const k = fold(`${f.properties.ent}||${f.properties.mun}`); claves.set(k, [...(claves.get(k) || []), f.properties.key]); }
+        setClaveDe(claves); })
       .catch(() => {}); // sin población: se muestran solo los conteos
     return () => { vivo = false; };
   }, []);
@@ -73,7 +75,7 @@ export function Resumen({ filtrados, sinInst, sinLugar, cuenta, cuentaNivel, amb
       m.set(k, (m.get(k) || 0) + 1);
     }
     return [...m].map(([k, n]) => {
-      const h = !pob ? null : porMun ? pob.mun.get(claveDe?.get(fold(k))) : pob.ent.get(fold(k));
+      const h = !pob ? null : porMun ? (claveDe?.get(fold(k)) || []).reduce((s, c) => s + (pob.mun.get(c) || 0), 0) : pob.ent.get(fold(k));
       return { k, n, tasa: h ? (n / h) * 10000 : null };
     });
   }, [sinLugar, porMun, pob, claveDe]);

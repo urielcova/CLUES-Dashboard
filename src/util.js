@@ -57,6 +57,8 @@ export function abiertoAhora(porDia) {
   return porDia[now.getDay()].some(([a, b]) => (a <= b ? hm >= a && hm <= b : hm >= a || hm <= b));
 }
 
+/* Entidad legible; «Estado de México» para no confundirla con el país */
+export const nomEnt = (e) => (fold(e) === "MEXICO" ? "Estado de México" : titleCase(e));
 /* Guardar un archivo generado: en Claude usa la capacidad "downloads" (pide confirmación); en un navegador normal, descarga directa */
 export async function guardarArchivo(nombre, contenido, tipo = "text/csv") {
   try {

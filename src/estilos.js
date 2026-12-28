@@ -30,6 +30,9 @@ export const CUSTOM_CSS = `
 .clues-root .leaflet-control-layers-expanded{padding:8px 12px 8px 8px}
 .clues-root .leaflet-control-scale-line{border-color:#6B1C35;color:#6B1C35;background:rgba(255,255,255,.8);font-size:10.5px}
 .clues-lbl{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-family:Montserrat,system-ui,sans-serif;pointer-events:none;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff}
+.clues-lbl-pais{font-size:12px;font-weight:600;color:#857b6b}
+.clues-capa-nota{display:block;margin:1px 0 3px 21px;font-size:11px;color:#525252}
+.clues-capa-nota i{display:inline-block;width:12px;height:3px;border-radius:2px;margin:0 3px 3px 4px;vertical-align:middle}
 .clues-lbl-ent{font-size:12px;font-weight:700;color:#5d5048}
 .clues-lbl-mun{font-size:10.5px;font-weight:600;color:#6b5d52}
 .clues-lbl-ciudad{font-size:12.5px;font-weight:700;color:#3f3530}

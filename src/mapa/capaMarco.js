@@ -5,10 +5,13 @@
    caminos por entidad desde z 10; número de carretera desde z 8.
    z ≥ 11 vialidades principales; z ≥ 13 todas las calles; z ≥ 14 manzanas
    El grosor de cada vialidad depende de su tipo (autopista → andador).
-   Se usa cuando se elige «INEGI (Marco Geoestadístico)» o cuando no cargan las teselas externas. */
-import { marcoEntidad, marcoLocalidades, rncEntidad, rncNacional } from "../datos";
+   Se usa cuando se elige «INEGI (Marco Geoestadístico)» o cuando no cargan las teselas externas.
+   Modos (fijarModo): base = lo anterior sin carreteras; vias = Red Nacional de Caminos; casetas = casetas de cobro.
+   «vias» y «casetas» son capas que también se pueden poner sobre OpenStreetMap, satélite o Google. */
+import { marcoEntidad, marcoLocalidades, rncCasetas, rncEntidad, rncNacional } from "../datos";
 
 const PADM = 0.15;
+const ZOOM_CASETAS = 7;
 const merc = (lng, lat) => [((lng + 180) / 360) * 256, (0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)) * 256];
 // Convierte anillos/líneas [[lng,lat],...] a Float32Array intercalado en Mercator zoom 0, con su caja
 function indexar(lista, campo) {
@@ -23,7 +26,7 @@ function indexar(lista, campo) {
   });
 }
 /* Red Nacional de Caminos, por clase: [ancho base px, relleno, borde, zoom mínimo] */
-const VIAS_RNC = [
+export const VIAS_RNC = [
   [8, "#e8833a", "#a9541a", 5], // cuota
   [6.6, "#f4b66a", "#c4833c", 5], // federal libre
   [4.2, "#f3cf88", "#c9a95c", 7], // estatal, municipal u otra
@@ -46,11 +49,24 @@ const PRINC = /^(Avenida|Boulevard|Calzada|Carretera|Periférico|Viaducto|Eje Vi
 
 export function crearCapaMarco(L, entidadesVisibles) {
   return L.Layer.extend({
-    initialize() { this._loc = null; this._rnc = null; this._rncEnt = new Map(); this._ent = new Map(); this._pidiendo = new Set(); },
-    getAttribution() { return "Mapa base: INEGI, Marco Geoestadístico 2025 y Red Nacional de Caminos 2026 (INEGI, SICT, IMT)"; },
+    initialize() { this._modo = { base: false, vias: false, casetas: false }; this._loc = null; this._rnc = null; this._cas = null; this._rncEnt = new Map(); this._ent = new Map(); this._pidiendo = new Set(); },
+    // cambiar solo mientras la capa no está en el mapa (la atribución depende del modo)
+    fijarModo(m) { this._modo = m; },
+    getAttribution() {
+      const { base, vias, casetas } = this._modo;
+      return [base && "Mapa base: INEGI, Marco Geoestadístico 2025; países &copy; OpenStreetMap", (vias || casetas) && "Red Nacional de Caminos 2026 (INEGI, SICT, IMT)"].filter(Boolean).join(" | ");
+    },
+    /* Caseta bajo el cursor (punto del contenedor), o null */
+    caseta(pt, tol) {
+      if (!this._map || !this._modo.casetas || !this._cas || this._map.getZoom() < ZOOM_CASETAS) return null;
+      let mejor = null, d = tol + 7;
+      for (const k of this._cas) { const p = this._map.latLngToContainerPoint([k.lat, k.lng]), h = Math.hypot(p.x - pt.x, p.y - pt.y); if (h < d) { d = h; mejor = k; } }
+      return mejor;
+    },
     onAdd(map) {
       this._map = map;
       if (!map.getPane("marco")) { map.createPane("marco").style.zIndex = 360; map.getPane("marco").style.pointerEvents = "none"; }
+      map.getPane("marco").style.zIndex = this._modo.base ? 360 : 385; // como capa extra va sobre los límites municipales, que tacharían los números
       const c = (this._canvas = L.DomUtil.create("canvas", "leaflet-zoom-animated"));
       c.style.pointerEvents = "none";
       map.getPane("marco").appendChild(c);
@@ -71,23 +87,27 @@ export function crearCapaMarco(L, entidadesVisibles) {
       L.DomUtil.setTransform(this._canvas, tl, scale);
     },
     _cargar() {
-      const z = this._map.getZoom();
-      if (z >= 8 && !this._loc && !this._pidiendo.has("loc")) {
+      const z = this._map.getZoom(), { base, vias, casetas } = this._modo;
+      if (base && z >= 8 && !this._loc && !this._pidiendo.has("loc")) {
         this._pidiendo.add("loc");
         marcoLocalidades().then((l) => { this._loc = indexar(l, "anillos"); this._redraw(); }).catch(() => this._pidiendo.delete("loc"));
       }
-      if (!this._rnc && !this._pidiendo.has("rnc")) {
+      if (casetas && !this._cas && !this._pidiendo.has("cas")) {
+        this._pidiendo.add("cas");
+        rncCasetas().then((k) => { this._cas = k; this._redraw(); }).catch(() => this._pidiendo.delete("cas"));
+      }
+      if (vias && !this._rnc && !this._pidiendo.has("rnc")) {
         this._pidiendo.add("rnc");
         rncNacional().then((r) => { this._rnc = indexar(r, "lineas"); this._redraw(); }).catch(() => this._pidiendo.delete("rnc"));
       }
-      if (z >= 10)
+      if (vias && z >= 10)
         for (const e of entidadesVisibles(this._map.getBounds()).slice(0, 4)) {
           const k = `rnc${e}`;
           if (this._pidiendo.has(k)) continue;
           this._pidiendo.add(k);
           rncEntidad(e).then((r) => { this._rncEnt.set(e, indexar(r, "lineas")); this._redraw(); }).catch(() => this._pidiendo.delete(k));
         }
-      if (z >= 9)
+      if (base && z >= 9)
         for (const e of entidadesVisibles(this._map.getBounds()).slice(0, z >= 12 ? 3 : 4))
           for (const capa of ["servicios", ...(z >= 11 ? ["calles"] : []), ...(z >= 14 ? ["manzanas"] : [])]) {
             const k = `${e}|${capa}`;
@@ -122,7 +142,7 @@ export function crearCapaMarco(L, entidadesVisibles) {
       const ctx = this._canvas.getContext("2d");
       ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
       ctx.clearRect(0, 0, this._W, this._H);
-      const z = map.getZoom(), k = Math.pow(2, z);
+      const z = map.getZoom(), k = Math.pow(2, z), modo = this._modo;
       const o = map.getPixelBounds().min;
       const ox = o.x - this._pad.x, oy = o.y - this._pad.y;
       // caja visible en Mercator zoom 0
@@ -144,10 +164,10 @@ export function crearCapaMarco(L, entidadesVisibles) {
         }
       };
       const capa = (lista, filtro, cerrar) => { ctx.beginPath(); for (const f of lista) if (ve(f.bb) && (!filtro || filtro(f))) trazar(f.partes, cerrar); };
-      const det = (nombre) => [...this._ent.entries()].filter(([kk]) => kk.endsWith(`|${nombre}`)).map(([, v]) => v);
+      const det = (nombre) => !modo.base ? [] : [...this._ent.entries()].filter(([kk]) => kk.endsWith(`|${nombre}`)).map(([, v]) => v);
 
       // 1) Localidades amanzanadas
-      if (this._loc && z >= 8) {
+      if (modo.base && this._loc && z >= 8) {
         capa(this._loc, (l) => !l.urbana, true); ctx.fillStyle = "#ece4d6"; ctx.fill();
         capa(this._loc, (l) => l.urbana, true); ctx.fillStyle = "#e3d8c7"; ctx.fill();
       }
@@ -177,7 +197,7 @@ export function crearCapaMarco(L, entidadesVisibles) {
       // 5) Vialidades por jerarquía: primero bordes, luego rellenos; de menor a mayor
       const calles = det("calles");
       if (calles.length) {
-        const niveles = JERARQUIA.map((j, n) => n).filter((n) => z >= JERARQUIA[n][4] && !(n === 0 && this._rnc)).reverse(); // las carreteras las dibuja la RNC
+        const niveles = JERARQUIA.map((j, n) => n).filter((n) => z >= JERARQUIA[n][4] && !(n === 0 && modo.vias && this._rnc)).reverse(); // las carreteras las dibuja la RNC
         for (const n of niveles) {
           const [, ancho, , borde] = JERARQUIA[n];
           if (!borde || z < 14) continue;
@@ -197,8 +217,8 @@ export function crearCapaMarco(L, entidadesVisibles) {
       }
       // 5b) Red Nacional de Caminos: el detalle de cada entidad cargada sustituye a la red nacional ligera
       const vias = [];
-      if (this._rnc) for (const f of this._rnc) if (ve(f.bb) && !(z >= 10 && this._rncEnt.has(f.ent))) vias.push(f);
-      if (z >= 10) for (const l of this._rncEnt.values()) for (const f of l) if (ve(f.bb)) vias.push(f);
+      if (modo.vias && this._rnc) for (const f of this._rnc) if (ve(f.bb) && !(z >= 10 && this._rncEnt.has(f.ent))) vias.push(f);
+      if (modo.vias && z >= 10) for (const l of this._rncEnt.values()) for (const f of l) if (ve(f.bb)) vias.push(f);
       const conCalles = z >= 11 && calles.length > 0; // las vialidades urbanas ya vienen con las calles del Marco
       const er = escalaRnc(z);
       const orden = [5, 4, 3, 2, 1, 0].filter((c) => z >= VIAS_RNC[c][3] && !(c === 3 && conCalles));
@@ -213,8 +233,22 @@ export function crearCapaMarco(L, entidadesVisibles) {
           ctx.lineWidth = pasada === "borde" ? ancho * er + 1.4 : Math.max(c === 5 ? 0.9 : 0.8, ancho * er);
           ctx.stroke(); ctx.setLineDash([]);
         }
-      // 6) Nombres (sin encimarse): vialidades principales a z ≥ 15, localidades a z 8–14
+      // 5c) Casetas de cobro
       const puestos = [];
+      if (modo.casetas && this._cas && z >= ZOOM_CASETAS) {
+        const r = z >= 11 ? 8 : z >= 9 ? 6 : 4;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `800 ${Math.round(r * 1.5)}px Montserrat, system-ui, sans-serif`;
+        for (const c of this._cas) {
+          const [mx, my] = merc(c.lng, c.lat), x = mx * k - ox, y = my * k - oy;
+          if (x < 0 || y < 0 || x > this._W || y > this._H) continue;
+          if (puestos.some((q) => Math.abs((q[0] + q[2]) / 2 - x) < 1.7 * r && Math.abs((q[1] + q[3]) / 2 - y) < 1.7 * r)) continue; // mismo cruce
+          ctx.fillStyle = "#ffffff"; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+          ctx.strokeStyle = "#7c2d12"; ctx.lineWidth = 1.6; ctx.strokeRect(x - r, y - r, r * 2, r * 2);
+          if (r > 4) { ctx.fillStyle = "#7c2d12"; ctx.fillText("$", x, y + 0.5); }
+          puestos.push([x - r - 1, y - r - 1, x + r + 1, y + r + 1]);
+        }
+      }
+      // 6) Nombres (sin encimarse): vialidades principales a z ≥ 15, localidades a z 8–14
       const libre = (r) => !puestos.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
       const rotulo = (txt, x, y, px, peso, color) => {
         ctx.font = `${peso} ${px}px Montserrat, system-ui, sans-serif`;
@@ -236,7 +270,7 @@ export function crearCapaMarco(L, entidadesVisibles) {
             vistos.add(f.nombre);
           }
       }
-      if (this._loc && z >= 8 && z < 15) {
+      if (modo.base && this._loc && z >= 8 && z < 15) {
         const minArea = z < 9 ? 20 : z < 10 ? 5 : z < 11 ? 1 : z < 12 ? 0.3 : 0;
         const cand = this._loc.filter((l) => l.area >= minArea && ve(l.bb)).sort((a, b) => b.area - a.area).slice(0, 250);
         for (const l of cand) {
