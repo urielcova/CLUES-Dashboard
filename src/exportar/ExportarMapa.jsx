@@ -1,11 +1,11 @@
 /* Pestaña «Mapear»: compone un mapa listo para diapositivas con los filtros activos
    y lo descarga como PNG (alta resolución) o SVG (vector editable). */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Copy, Download, ImageDown, Images, Layers, Loader2, MapPinned, Maximize, Minus, Palette, Plus, Search, Trash2, Upload, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Copy, Download, ImageDown, Images, Layers, Loader2, MapPinned, Maximize, Minus, Palette, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { C } from "../instituciones";
 import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, cargarDetalles, claveDeUnidad, entidadesGeo, marcoAgeb, marcoEntidad, marcoLocalidades, marcoMunDetalle, marcoRurales, municipiosGeo, paisesGeo, poblacion, rncCasetas, rncEntidad, rncNacional } from "../datos";
 import { fmtN, fold, guardarArchivo, nomEnt, titleCase } from "../util";
-import { FORMATOS, FUENTES, componer, fuentePorId, preparar, seccionesLeyenda } from "./componer";
+import { FORMATOS, FUENTES, componer, tamPuntos, fuentePorId, preparar, seccionesLeyenda } from "./componer";
 import { crearZip } from "./zip";
 import { METODOS } from "./clasificar";
 import { GRUPOS_PALETA, PALETAS_CATEGORICAS, PALETAS_SECUENCIALES, rampa } from "./paletas";
@@ -27,7 +27,8 @@ const DEF = {
   bordesMun: true,
   colorMar: "#e4eff5",
   colorInset: C.guinda,
-  puntos: { ver: false, tam: 3, opacidad: 0.85, color: "nivel", colorUnico: C.guindaDark, formas: true, contorno: true },
+  puntos: { ver: false, tam: null, // null = según cuántas unidades haya
+    opacidad: 0.85, color: "nivel", colorUnico: C.guindaDark, formas: true, contorno: true },
   soloSeleccion: false,
   etiquetaSel: "numero",
   colorSel: C.dorado,
@@ -89,6 +90,24 @@ const imagenDe = (src) => new Promise((ok, ko) => { const im = new Image(); im.o
 const PESTANAS = [["contenido", "Contenido", MapPinned], ["capas", "Capas", Layers], ["diseno", "Diseño", Palette], ["descargar", "Descargar", Download]];
 const COLOR_MUN = { ninguno: "Sin color", conteo: "Número de unidades", tasa: "Por cada 10 mil habitantes", densidad: "Por cada 1,000 km²", jurisdiccion: "Jurisdicciones sanitarias" };
 const lista = (...x) => x.filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase());
+
+/* Mapas listos: punto de partida de lo general a lo específico. Solo cambian qué se muestra, nunca el diseño */
+const MAPAS = [
+  ["conteo", "Cuántas hay", "Unidades en cada municipio", { municipios: "concentracion", medida: "conteo" }],
+  ["tasa", "Cuántas hay según su población", "Por cada 10 mil habitantes", { municipios: "concentracion", medida: "tasa" }],
+  ["puntos", "Dónde están", "Un punto por unidad, según su nivel", { municipios: "ninguno", puntos: true }],
+  ["cobertura", "Qué zonas quedan lejos", "Área de 10 km alrededor de cada unidad", { municipios: "ninguno", puntos: true, cobertura: true }],
+  ["vias", "Por dónde se llega", "Unidades, carreteras y casetas", { municipios: "ninguno", puntos: true, carreteras: "todas", casetas: true }],
+  ["jurisdiccion", "Cómo se organizan", "Jurisdicciones sanitarias", { municipios: "jurisdiccion" }],
+];
+const aplicaMapa = (m) => (p) => ({
+  ...p, municipios: m.municipios, medida: m.medida || p.medida,
+  puntos: { ...p.puntos, ver: !!m.puntos, ...(m.puntos ? { color: "nivel", tam: null } : {}) },
+  cobertura: { ...p.cobertura, ver: !!m.cobertura, ...(m.cobertura ? { km: 10, de: "todas" } : {}) },
+  calor: { ...p.calor, ver: false },
+  ref: { ...p.ref, carreteras: m.carreteras || "no", casetas: !!m.casetas, caminos: false },
+});
+const firmaMapa = (o) => JSON.stringify([o.municipios, o.municipios === "concentracion" && o.medida, o.puntos.ver && o.puntos.color, o.cobertura.ver && [o.cobertura.km, o.cobertura.de], o.calor.ver, o.ref.carreteras, o.ref.casetas, o.ref.caminos]);
 
 export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTexto, activa }) {
   const [o, setO] = useState(leerLS);
@@ -437,7 +456,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
 
   // --- Organización del panel: cuatro pestañas; en cada una, una sola sección abierta a la vez ---
   const [pestana, setPestana] = useState("contenido");
-  const [abierta, setAbierta] = useState({ contenido: "municipios", capas: "", diseno: "textos", descargar: "archivo" });
+  const [abierta, setAbierta] = useState({ contenido: "listos", capas: "", diseno: "textos", descargar: "archivo" });
   const abre = (id) => ({ abierta: abierta[pestana] === id, onToggle: () => setAbierta((a) => ({ ...a, [pestana]: a[pestana] === id ? "" : id })) });
   const moverPestana = (e) => {
     const i = PESTANAS.findIndex(([k]) => k === pestana), j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: PESTANAS.length - 1 }[e.key];
@@ -465,6 +484,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
   const pideEntidad = (que) => <Nota>Para {que}, elige en los filtros de 1 a 3 entidades, o municipios.</Nota>;
 
   const listo = g && prep;
+  const mapaListo = useMemo(() => { const f = firmaMapa(o); return MAPAS.find((m) => firmaMapa(aplicaMapa(m[3])(o)) === f); }, [o]);
   const [grupoPal, setGrupoPal] = useState(() => (o.paleta === "personal" ? "Personalizada" : PALETAS_SECUENCIALES.find((p) => p.id === o.paleta)?.grupo || "General"));
 
   // En pantallas de una columna la vista previa queda fija arriba: los encabezados se detienen debajo de ella
@@ -497,17 +517,34 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
 
         {pestana === "contenido" && (
           <>
+            <Seccion titulo="Empieza con un mapa listo" activa={!!mapaListo} estado={mapaListo ? mapaListo[1] : "Combinación propia"} {...abre("listos")}>
+              <div role="group" aria-label="Mapas listos" className="grid grid-cols-2 gap-2">
+                {MAPAS.map(([k, t, d, m]) => {
+                  const si = mapaListo?.[0] === k;
+                  return (
+                    <button key={k} type="button" aria-pressed={si} onClick={() => setO(aplicaMapa(m))} className={`min-w-0 rounded-lg border px-3 py-2.5 text-left transition-colors ${si ? "border-guinda bg-guinda/[0.07]" : "border-neutral-300 hover:border-neutral-500"}`}>
+                      <span className={`block text-[13px] font-bold leading-snug ${si ? "text-guindaDark" : "text-neutral-900"}`}>{t}</span>
+                      <span className="mt-0.5 block text-xs leading-snug text-neutral-600">{d}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <Nota>El mapa usa el lugar y la institución que elijas en los filtros. Lo demás se ajusta en las secciones de abajo.</Nota>
+            </Seccion>
+
             <Seccion titulo="Color de los municipios" activa={o.municipios !== "ninguno"} estado={COLOR_MUN[colorMun]} {...abre("municipios")}>
               <OpcionesLista etiqueta="Color de los municipios" value={colorMun} onChange={cambiaColorMun} opciones={[
                 ["conteo", COLOR_MUN.conteo, "Cuántas unidades hay. Resalta los municipios más poblados."],
-                ["tasa", COLOR_MUN.tasa, "Para comparar cobertura, con población del Censo 2020."],
+                ["tasa", COLOR_MUN.tasa, "Para comparar lugares de distinto tamaño, con la Encuesta Intercensal 2025."],
                 ["densidad", COLOR_MUN.densidad, "Qué tan juntas están en el territorio."],
                 ["jurisdiccion", COLOR_MUN.jurisdiccion, "Un color por jurisdicción."],
                 ["ninguno", COLOR_MUN.ninguno, "Fondo neutro, por ejemplo para mostrar puntos."],
               ]} />
-              {pideTasa && <Nota>En municipios con poca población, una sola unidad eleva mucho la tasa.</Nota>}
+              {pideTasa && <Nota>En municipios con poca población, una sola unidad eleva mucho la tasa. Se calcula con todos los habitantes, no solo con derechohabientes de la institución elegida.</Nota>}
               {o.municipios === "concentracion" && (
-                <>
+                <details className="group rounded-lg border border-neutral-200">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[13px] font-semibold text-neutral-800">Ajustar colores y rangos <ChevronDown className="text-neutral-500 transition-transform group-open:rotate-180" style={{ width: 15, height: 15 }} /></summary>
+                  <div className="space-y-4 px-3 pb-4 pt-1">
                   <div>
                     <Etq>Paleta</Etq>
                     <select value={grupoPal} onChange={(e) => setGrupoPal(e.target.value)} aria-label="Tipo de paleta" className={`${inputCls} mb-1.5`}>{GRUPOS_PALETA.map((gr) => <option key={gr}>{gr}</option>)}</select>
@@ -534,11 +571,12 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
                     )}
                     <div className="mt-2"><Interruptor checked={o.invertir} onChange={(v) => cambia("invertir", v)}>Invertir (oscuro = menos)</Interruptor></div>
                   </div>
-                  <Deslizador label="Número de clases" value={o.clases} min={3} max={7} step={1} onChange={(v) => cambia("clases", v)} />
-                  <label className="block"><Etq>Cómo se forman las clases</Etq>
+                  <Deslizador label="Cuántos colores" value={o.clases} min={3} max={7} step={1} onChange={(v) => cambia("clases", v)} />
+                  <label className="block"><Etq>Cómo se reparten los rangos</Etq>
                     <select value={o.metodo} onChange={(e) => cambia("metodo", e.target.value)} className={inputCls}>{METODOS.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</select>
                   </label>
-                </>
+                  </div>
+                </details>
               )}
               {o.municipios === "jurisdiccion" && (
                 <div>
@@ -556,7 +594,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, corte, filtrosTe
                 <>
                   <div><Etq>Color</Etq><Opciones etiqueta="Color de los puntos" value={o.puntos.color} onChange={(v) => cambiaEn("puntos", "color", v)} opciones={[["nivel", "Por nivel"], ["institucion", "Por institución"], ["unico", "Uno solo"]]} /></div>
                   {o.puntos.color === "unico" && <Colores label="Color" value={o.puntos.colorUnico} onChange={(c) => cambiaEn("puntos", "colorUnico", c)} colores={[C.guindaDark, C.dorado, "#235B4E", "#111827"]} libre />}
-                  <Deslizador label="Tamaño" value={o.puntos.tam} min={1} max={12} step={0.5} onChange={(v) => cambiaEn("puntos", "tam", v)} />
+                  <Deslizador label="Tamaño" value={tamPuntos(o, prep?.puntos.length ?? 0)} min={1} max={12} step={0.5} onChange={(v) => cambiaEn("puntos", "tam", v)} fmt={(v) => (o.puntos.tam == null ? `${v}, automático` : v)} />
                   <Deslizador label="Opacidad" value={o.puntos.opacidad} min={0.2} max={1} step={0.05} onChange={(v) => cambiaEn("puntos", "opacidad", v)} fmt={(v) => `${Math.round(v * 100)}%`} />
                   {o.puntos.color === "nivel" && <Interruptor checked={o.puntos.formas} onChange={(v) => cambiaEn("puntos", "formas", v)}>Forma distinta por nivel</Interruptor>}
                   <Interruptor checked={o.puntos.contorno} onChange={(v) => cambiaEn("puntos", "contorno", v)}>Contorno blanco</Interruptor>

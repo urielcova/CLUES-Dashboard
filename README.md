@@ -5,11 +5,11 @@ Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (
 **Sitio:** https://urielcova.github.io/CLUES-Dashboard/
 
 ## Qué incluye
-- Filtros múltiples (entidad, municipio, institución, nivel, calidad de coordenada) y exportación a CSV.
+- Filtros múltiples (entidad, municipio, institución, nivel, calidad de coordenada) con número de unidades por opción, y una ruta del lugar elegido (país, entidad, municipio) en todas las vistas y exportación a CSV.
 - Mapa con botón «Ver CLUES en esta zona», mapa base INEGI (Marco Geoestadístico: localidades, manzanas y calles al acercarse; países vecinos), capas extra de carreteras y caminos y de casetas de cobro sobre cualquier mapa base (Red Nacional de Caminos), sombreado fuera del filtro y «Encontrar CLUES más cercana».
 - Ficha por unidad con indicaciones en Google Maps.
 - Panel **Catálogo** para revisar y cargar un archivo nuevo (clic o arrastrar).
-- Pestaña **Mapear** (también en la barra inferior del celular) para presentaciones con los filtros activos. Se organiza en cuatro pestañas: *Contenido* (qué se muestra), *Capas* (sobre qué), *Diseño* (cómo se ve) y *Descargar*; cada sección indica en su encabezado qué tiene activo. Incluye formatos 16:9, 4:3, cuadrado, vertical y carta; concentración de unidades por municipio (conteo, por 10 mil habitantes o por 1,000 km²; cuantiles / Jenks / intervalos iguales) o jurisdicciones sanitarias; 19 fuentes, tamaño y color del texto; paletas generales, institucionales, por padecimiento, aptas para daltonismo y personalizadas (con opción de invertir); tamaño, color y forma de los puntos; establecimientos de interés; leyenda, mapa de ubicación, norte, escala y fuente. Capas de referencia (países vecinos, carreteras y caminos, casetas de cobro, ríos, zonas urbanas, localidades), contorno de jurisdicciones, áreas de cobertura por distancia y mapa de calor; logo propio; leyenda al lado o dentro del mapa con textos editables; encuadre manual (arrastrar y acercar). Descarga en PNG (hasta 3×) o SVG editable, o copia directa al portapapeles. También genera un ZIP con un mapa por entidad o por jurisdicción.
+- Pestaña **Mapear** (también en la barra inferior del celular) para presentaciones con los filtros activos. Se organiza en cuatro pestañas: *Contenido* (mapas listos para empezar y qué se muestra), *Capas* (sobre qué), *Diseño* (cómo se ve) y *Descargar*; cada sección indica en su encabezado qué tiene activo. Incluye formatos 16:9, 4:3, cuadrado, vertical y carta; concentración de unidades por municipio (conteo, por 10 mil habitantes o por 1,000 km²; cuantiles / Jenks / intervalos iguales) o jurisdicciones sanitarias; 19 fuentes, tamaño y color del texto; paletas generales, institucionales, por padecimiento, aptas para daltonismo y personalizadas (con opción de invertir); tamaño, color y forma de los puntos; establecimientos de interés; leyenda, mapa de ubicación, norte, escala y fuente. Capas de referencia (países vecinos, carreteras y caminos, casetas de cobro, ríos, zonas urbanas, localidades), contorno de jurisdicciones, áreas de cobertura por distancia y mapa de calor; logo propio; leyenda al lado o dentro del mapa con textos editables; encuadre manual (arrastrar y acercar). Descarga en PNG (hasta 3×) o SVG editable, o copia directa al portapapeles. También genera un ZIP con un mapa por entidad o por jurisdicción.
 
 ## Archivos
 | Ruta | Contenido |
@@ -33,8 +33,8 @@ Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (
 | `scripts/rnc/casetas.py` | Extrae las casetas de cobro y su tarifa por automóvil del mismo GeoPackage |
 | `datos/paises.json.gz` | Países vecinos (OpenStreetMap), simplificados |
 | `scripts/paises/codificar.py` | Genera los países vecinos (liga de descarga y uso en el propio archivo) |
-| `datos/poblacion.json.gz` | Población municipal del Censo 2020, para las tasas por 10 mil habitantes (los municipios creados después se reconstruyen por localidad) |
-| `scripts/poblacion/codificar.py` | Genera la población municipal a partir del ITER 2020 (liga de descarga y uso en el propio archivo) |
+| `datos/poblacion.json.gz` | Población por entidad y municipio de la Encuesta Intercensal 2025, para las tasas por 10 mil habitantes |
+| `scripts/poblacion/codificar.py` | Genera la población a partir de los datos abiertos de la Encuesta Intercensal 2025 (liga de descarga y uso en el propio archivo) |
 | `scripts/build.mjs` | Compilación |
 | `index.html`, `app.js`, `leaflet.js` | **Generados** por la compilación; GitHub Pages los publica desde la raíz |
 
@@ -55,7 +55,7 @@ npm run serve     # http://localhost:8080
 ## Fuentes
 - DGIS, Catálogo CLUES (Secretaría de Salud).
 - INEGI, Marco Geoestadístico Integrado, Encuesta Intercensal 2025 (límites estatales y municipales, localidades y AGEB).
-- INEGI, Censo de Población y Vivienda 2020 (población municipal).
+- INEGI, Encuesta Intercensal 2025, principales resultados (población en viviendas particulares habitadas; es una estimación, y se marcan con ≈ los municipios con coeficiente de variación de 15% o más).
 - INEGI, SICT e IMT, Red Nacional de Caminos 2026 (carreteras, enlaces, caminos y casetas de cobro).
 - Natural Earth (ríos y lagos a escala nacional).
 - © colaboradores de OpenStreetMap, licencia ODbL (mapa de calles y países vecinos; estos últimos vía [geo-maps](https://github.com/simonepri/geo-maps)).

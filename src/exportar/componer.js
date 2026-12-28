@@ -114,14 +114,16 @@ export function preparar(g, o) {
     }
     const positivos = [...valor.values()].filter((v) => v > 0);
     const cortes = clasificar(positivos, o.clases, o.metodo);
-    const colores = rampa(paletaSec(o.paleta, o.paletaPersonal, o.invertir).c, Math.max(1, cortes.length - 1));
+    const nCl = Math.max(1, cortes.length - 1), salta = nCl <= 3 && !o.invertir ? 1 : 0; // con pocos rangos se omite el tono más claro, que se confunde con «sin unidades»
+    const colores = rampa(paletaSec(o.paleta, o.paletaPersonal, o.invertir).c, nCl + salta).slice(salta);
+    const exactos = !continua && o.metodo !== "iguales" && new Set(positivos).size <= o.clases;
     for (const [k, v] of valor) relleno.set(k, Number.isNaN(v) ? "#c9c9c9" : v > 0 && cortes.length ? colores[claseDe(v, cortes)] : "#f2f2f2");
     const dec = continua ? (cortes[cortes.length - 1] < 10 ? 2 : 1) : 0;
     const fmt = (x) => x.toLocaleString("es-MX", { maximumFractionDigits: dec, minimumFractionDigits: dec });
     for (let i = 0; i < cortes.length - 1; i++) {
       const lo = i === 0 ? cortes[0] : continua ? cortes[i] : Math.floor(cortes[i]) + 1;
       const hi = cortes[i + 1];
-      leyendaMun.push({ color: colores[i], texto: lo >= hi ? fmt(hi) : `${fmt(lo)} – ${fmt(hi)}` });
+      leyendaMun.push({ color: colores[i], texto: exactos || lo >= hi ? fmt(hi) : `${fmt(lo)} – ${fmt(hi)}` });
     }
     if ([...valor.values()].some((v) => v === 0)) leyendaMun.push({ color: "#f2f2f2", texto: "Sin unidades", borde: true });
     if ([...valor.values()].some(Number.isNaN)) leyendaMun.push({ color: "#c9c9c9", texto: "Sin dato de población" });
@@ -569,7 +571,7 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   const seleccion = g.seleccion;
   const claveSel = new Set(seleccion.map((x) => x.CLUES));
   if (o.puntos.ver) {
-    const r = o.puntos.tam * u * 0.11;
+    const r = tamPuntos(o, prep.puntos.length) * u * 0.11;
     const grupos = new Map();
     for (const p of prep.puntos) {
       if (claveSel.has(p.CLUES)) continue;
@@ -602,12 +604,12 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   if (esquinaLeyenda) { const c = cajaLeyenda(ctx, R, u, g, o, prep); ocupado.push([c.x, c.y, c.x + c.w, c.y + c.h]); }
   const dentroMapa = (c) => c[0] >= R.x && c[2] <= R.x + R.w && c[1] >= R.y && c[3] <= R.y + R.h;
   if (o.puntos.ver) {
-    const rp = o.puntos.tam * u * 0.11 + 0.15 * u;
+    const rp = tamPuntos(o, prep.puntos.length) * u * 0.11 + 0.15 * u;
     for (const p of prep.puntos) { const [x, y] = pr(p.LONGITUD, p.LATITUD); ocupado.push([x - rp, y - rp, x + rp, y + rp]); }
   }
-  const rsSel = Math.max(1.7 * u, o.puntos.tam * u * 0.24) * (o.tamSel || 1) * (o.etiquetaSel === "numero" ? 1 : 0.8);
+  const rsSel = Math.max(1.7 * u, tamPuntos(o, prep.puntos.length) * u * 0.24) * (o.tamSel || 1) * (o.etiquetaSel === "numero" ? 1 : 0.8);
   for (const p of seleccion) { if (p.LATITUD == null) continue; const [x, y] = pr(p.LONGITUD, p.LATITUD); ocupado.push([x - rsSel, y - rsSel, x + rsSel, y + rsSel]); }
-  if (prep.saludComp) { const rc = Math.max(0.7 * u, o.puntos.tam * u * 0.13); for (const sv of prep.saludComp) { const [x, y] = pr(sv.lng, sv.lat); ocupado.push([x - rc, y - rc, x + rc, y + rc]); } }
+  if (prep.saludComp) { const rc = Math.max(0.7 * u, tamPuntos(o, prep.puntos.length) * u * 0.13); for (const sv of prep.saludComp) { const [x, y] = pr(sv.lng, sv.lat); ocupado.push([x - rc, y - rc, x + rc, y + rc]); } }
   for (const [x, y, r] of casetas) ocupado.push([x - r, y - r, x + r, y + r]);
   // nombres de los establecimientos de interés (se reservan primero: tienen prioridad)
   const nombresSel = [];
@@ -727,7 +729,7 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
       }
   }
   if (prep.saludComp) {
-    const r = Math.max(0.7 * u, o.puntos.tam * u * 0.13);
+    const r = Math.max(0.7 * u, tamPuntos(o, prep.puntos.length) * u * 0.13);
     for (const con of [true, false]) {
       if (o.det.salud === "comparar" ? false : !con) continue;
       ctx.beginPath();
@@ -746,7 +748,7 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
 
   // 6) Establecimientos seleccionados (encima de todo)
   if (seleccion.length) {
-    const rs = Math.max(1.7 * u, o.puntos.tam * u * 0.24) * (o.tamSel || 1) * (o.etiquetaSel === "numero" ? 1 : 0.8);
+    const rs = Math.max(1.7 * u, tamPuntos(o, prep.puntos.length) * u * 0.24) * (o.tamSel || 1) * (o.etiquetaSel === "numero" ? 1 : 0.8);
     seleccion.forEach((p, i) => {
       if (p.LATITUD == null) return;
       const [x, y] = pr(p.LONGITUD, p.LATITUD);
@@ -1284,18 +1286,25 @@ export function seccionesLeyenda(g, o, prep, conTextos = false) {
   return sec.map((s) => ({ ...s, titulo: tx(s.titulo), items: s.items.map((it) => ({ ...it, texto: tx(it.texto) })) }));
 }
 
+/* Tamaño de los puntos: el elegido o, en automático, mayor cuanto menos unidades hay */
+export const tamPuntos = (o, n) => o.puntos.tam ?? (n > 15000 ? 1.5 : n > 5000 ? 2.5 : n > 1500 ? 3 : n > 300 ? 4.5 : n > 60 ? 6 : 8);
+
 function notasTexto(g, o, prep) {
   const out = [];
   const ents = [...new Set(prep.munsEstudio.map((f) => nomEnt(f.properties.ent)))].sort((a, b) => a.localeCompare(b, "es"));
   const nMun = `${fmtN(prep.munsEstudio.length)} municipio${prep.munsEstudio.length === 1 ? "" : "s"}`;
   out.push([`Área de estudio: ${prep.nacional ? "República Mexicana" : `${ents.length === 1 ? ents[0] : `${ents.length} entidades`} · ${nMun}`}`, true]);
   out.push([`Establecimientos mostrados: ${fmtN(prep.puntos.length)}${g.unidades.length > prep.puntos.length && !o.soloSeleccion ? ` (${fmtN(g.unidades.length - prep.puntos.length)} sin ubicación confiable)` : ""}`, false]);
+  const otroMun = prep.puntos.filter((u) => u._calidad === 1).length;
+  if (otroMun && (o.puntos.ver || o.cobertura?.ver)) out.push([`${otroMun === 1 ? "1 unidad tiene" : `${fmtN(otroMun)} unidades tienen`} su coordenada en un municipio distinto al registrado.`, false]);
+  const aprox = o.municipios === "concentracion" && o.medida === "tasa" && g.pob ? prep.munsEstudio.filter((f) => g.pob.aprox.has(f.properties.key)).length : 0;
+  if (aprox) out.push([`En ${fmtN(aprox)} municipio${aprox === 1 ? "" : "s"}, la población es una estimación de menor precisión (CV de 15% o más).`, false]);
   if (!prep.nacional && ents.length > 1 && ents.length <= 12) out.push([`Entidades: ${ents.join(", ")}`, false]);
   if (g.filtrosTexto) out.push([`Filtros: ${g.filtrosTexto}`, false]);
   if (o.notas) out.push([o.notas, false]);
   const ne = `${viasVisibles(g, o, aplicarVista(prep.bbox, o.vista), prep.nacional).length || (o.ref?.casetas && g.casetas) ? "; INEGI, SICT e IMT, Red Nacional de Caminos 2026" : ""}${o.ref?.agua ? "; Natural Earth (ríos y lagos)" : ""}${o.elementos.paises !== false && g.paises ? "; © colaboradores de OpenStreetMap (países vecinos)" : ""}`;
   if (prep.saludComp && o.det.salud === "comparar") out.push([`Comparación: servicios de salud del Marco Geoestadístico contra unidades CLUES del filtro, a ${o.det.radio || 300} m en línea recta.`, false]);
-  out.push([`Fuente: DGIS, Catálogo CLUES (corte ${g.corte}); INEGI, Marco Geoestadístico Integrado, Encuesta Intercensal 2025${o.municipios === "concentracion" && o.medida === "tasa" && g.pob ? "; INEGI, Censo de Población y Vivienda 2020 (población)" : ""}${ne}. SRC: EPSG:4326 – WGS 84.`, false]);
+  out.push([`Fuente: DGIS, Catálogo CLUES (corte ${g.corte}); INEGI, Marco Geoestadístico Integrado${o.municipios === "concentracion" && o.medida === "tasa" && g.pob ? " y población" : ""}, Encuesta Intercensal 2025${ne}. SRC: EPSG:4326 – WGS 84.`, false]);
   return out;
 }
 

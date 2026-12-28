@@ -11,7 +11,7 @@ import { C, InstBadge, NivelIcono, PAGE, instInfo } from "./instituciones";
 import { MapaClues } from "./mapa/MapaClues";
 import { NIVELES } from "./mapa/capaPuntos";
 import { fijarOrigen, urlComoLlegar, urlVerEnMaps } from "./mapa/leaflet";
-import { fmtKm, fmtN, fold, guardarArchivo, haversineKm, titleCase, uniqSorted } from "./util";
+import { fmtKm, fmtN, fold, guardarArchivo, haversineKm, nomEnt, titleCase, uniqSorted } from "./util";
 
 export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo, onVolverPublicado }) {
   // Filtros de selección múltiple (arreglos vacíos = sin filtro)
@@ -109,13 +109,13 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
   const setN = useMemo(() => new Set(selNiv), [selNiv]);
   const calidadesSel = useMemo(() => new Set(selCal.flatMap((k) => FILTRO_CALIDAD[k])), [selCal]);
 
-  const optEntidades = useMemo(() => uniqSorted(data.map((d) => d.ENTIDAD)).map((e) => ({ value: e, label: titleCase(e) })), [data]);
+  const optEntidades = useMemo(() => uniqSorted(data.map((d) => d.ENTIDAD)).map((e) => ({ value: e, label: nomEnt(e) })), [data]);
   const optMunicipios = useMemo(() => {
     const m = new Map();
     for (const d of data) if (!setE.size || setE.has(d.ENTIDAD)) m.set(munKey(d), d);
     return [...m.entries()]
       .sort((a, b) => a[1].ENTIDAD.localeCompare(b[1].ENTIDAD, "es") || a[1].MUNICIPIO.localeCompare(b[1].MUNICIPIO, "es"))
-      .map(([k, d]) => ({ value: k, label: titleCase(d.MUNICIPIO), sub: setE.size === 1 ? "" : titleCase(d.ENTIDAD) }));
+      .map(([k, d]) => ({ value: k, label: titleCase(d.MUNICIPIO), sub: setE.size === 1 ? "" : nomEnt(d.ENTIDAD) }));
   }, [data, setE]);
   const optInstituciones = useMemo(
     () =>
@@ -123,7 +123,6 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
         .map((i) => ({ value: i, label: titleCase(i), sub: instInfo(i).sigla })),
     [data, setE, setM]
   );
-  const optNiveles = NIVELES.map((n) => ({ value: n, label: titleCase(n) }));
   const optCalidad = [
     { value: "verificada", label: "Verificada (INEGI)" },
     { value: "revisar", label: "Por revisar" },
@@ -159,10 +158,10 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
   useEffect(() => setVisibles(PAGE), [filtrados]);
   // Filtros activos como etiquetas (cada una se quita con ×) y «Más filtros» plegable
   const [masFiltros, setMasFiltros] = useState(false);
-  useEffect(() => { if (selInst.length + selNiv.length + selCal.length > 0) setMasFiltros(true); }, [selInst.length, selNiv.length, selCal.length]);
+  useEffect(() => { if (selCal.length > 0) setMasFiltros(true); }, [selCal.length]);
   const chipsFiltros = [
     ...(texto.trim() ? [{ k: "q", t: `«${texto.trim()}»`, quitar: () => setTexto("") }] : []),
-    ...selEnt.map((e) => ({ k: `e${e}`, t: titleCase(e), quitar: () => setSelEnt((a) => a.filter((x) => x !== e)) })),
+    ...selEnt.map((e) => ({ k: `e${e}`, t: nomEnt(e), quitar: () => setSelEnt((a) => a.filter((x) => x !== e)) })),
     ...selMun.map((m) => ({ k: `m${m}`, t: titleCase(m.split("||")[1]), quitar: () => setSelMun((a) => a.filter((x) => x !== m)) })),
     ...selInst.map((i) => ({ k: `i${i}`, t: titleCase(i), quitar: () => setSelInst((a) => a.filter((x) => x !== i)) })),
     ...selNiv.map((n) => ({ k: `n${n}`, t: titleCase(n), quitar: () => setSelNiv((a) => a.filter((x) => x !== n)) })),
@@ -368,10 +367,16 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
     const ents = setE.size ? setE : new Set(selMun.map((k) => k.split("||")[0]));
     return data.filter((d) => ents.has(d.ENTIDAD) && pasaSalvo(d, "lugar"));
   }, [filtrados]); // eslint-disable-line
+  // Unidades por opción en los selectores, con los demás filtros aplicados
+  const conN = (opts, arr, clave) => { const m = new Map(); for (const d of arr) { const k = clave(d); m.set(k, (m.get(k) || 0) + 1); } return opts.map((o) => ({ ...o, n: m.get(o.value) || 0 })); };
+  const paraLugar = useMemo(() => (setE.size || setM.size ? data.filter((d) => pasaSalvo(d, "lugar")) : filtrados), [filtrados]); // eslint-disable-line
+  const optEntN = useMemo(() => conN(optEntidades, paraLugar, (d) => d.ENTIDAD), [optEntidades, paraLugar]);
+  const optMunN = useMemo(() => conN(optMunicipios, paraLugar, munKey), [optMunicipios, paraLugar]);
+  const optInstN = useMemo(() => conN(optInstituciones, sinInst, (d) => d["NOMBRE DE LA INSTITUCION"]), [optInstituciones, sinInst]);
   const ambito = selMun.length
-    ? `en ${resumenSel(selMun.map((k) => titleCase(k.split("||")[1])), "municipios")}${selEnt.length === 1 ? `, ${titleCase(selEnt[0])}` : ""}`
+    ? `en ${resumenSel(selMun.map((k) => titleCase(k.split("||")[1])), "municipios")}${selEnt.length === 1 ? `, ${nomEnt(selEnt[0])}` : ""}`
     : selEnt.length
-    ? `en ${resumenSel(selEnt.map(titleCase), "entidades")}`
+    ? `en ${resumenSel(selEnt.map(nomEnt), "entidades")}`
     : "en todo el país";
 
   const dentroDe = (z, u) => u.LATITUD != null && u.LATITUD >= z.s && u.LATITUD <= z.n && u.LONGITUD >= z.w && u.LONGITUD <= z.e;
@@ -462,9 +467,9 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
         <div className="h-1 bg-dorado" />
       </header>
 
-      <div className="mx-auto grid max-w-[1500px] gap-4 px-3 py-4 sm:gap-5 sm:px-4 sm:py-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:px-5">
+      <div className="mx-auto grid max-w-[1500px] grid-cols-[minmax(0,1fr)] gap-4 px-3 py-4 sm:gap-5 sm:px-4 sm:py-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:px-5">
         {/* ===== SIDEBAR / FILTROS ===== */}
-        <aside className={`${vista === "filtros" ? "" : "hidden"} space-y-4 lg:sticky lg:top-4 lg:z-[1100] lg:block lg:self-start`}>
+        <aside className={`${vista === "filtros" ? "" : "hidden"} min-w-0 space-y-4 lg:sticky lg:top-4 lg:z-[1100] lg:block lg:self-start`}>
           <div ref={filtrosRef} className="clues-oscuro relative scroll-mt-3 rounded-xl bg-guindaDark">
             <div className="flex items-center gap-2 rounded-t-xl px-4 py-3 text-white sm:px-5 sm:py-3.5" style={{ background: "rgba(0,0,0,0.12)", borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
               <button onClick={() => setFiltrosAbiertos((v) => !v)} className="flex flex-1 items-center gap-2 text-left lg:pointer-events-none">
@@ -498,7 +503,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                 </span>
               </label>
               {chipsFiltros.length > 0 && (
-                <div className="flex flex-wrap gap-1.5" aria-label="Filtros activos">
+                <div className="flex flex-wrap gap-1.5 lg:hidden" aria-label="Filtros activos">
                   {chipsFiltros.map((c) => (
                     <span key={c.k} className="inline-flex max-w-full items-center gap-1 rounded-full bg-white/15 py-1 pl-2.5 pr-1 text-[11.5px] font-semibold text-white">
                       <span className="truncate">{c.t}</span>
@@ -507,16 +512,28 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                   ))}
                 </div>
               )}
-              <MultiSelect label="Entidad" options={optEntidades} selected={selEnt} onChange={setSelEnt} placeholder="Todas las entidades" buscar />
-              <MultiSelect label="Municipio" options={optMunicipios} selected={selMun} onChange={setSelMun} placeholder={selEnt.length ? "Todos los municipios" : "Todos los municipios"} buscar />
+              <MultiSelect label="Entidad" options={optEntN} selected={selEnt} onChange={setSelEnt} placeholder="Todas las entidades" buscar />
+              <MultiSelect label="Municipio" options={optMunN} selected={selMun} onChange={setSelMun} placeholder={selEnt.length === 1 ? `Todos los de ${nomEnt(selEnt[0])}` : "Todos los municipios"} buscar />
+              <MultiSelect label="Institución" options={optInstN} selected={selInst} onChange={setSelInst} placeholder="Todas las instituciones" buscar />
+              <div role="group" aria-label="Nivel de atención">
+                <span className="mb-1.5 block text-[13px] font-semibold text-white/85">Nivel de atención</span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {NIVELES.map((n) => {
+                    const si = selNiv.includes(n);
+                    return (
+                      <button key={n} type="button" aria-pressed={si} onClick={() => setSelNiv((a) => (si ? a.filter((x) => x !== n) : [...a, n]))} className={`flex min-w-0 items-center justify-center gap-1 rounded-lg px-1 py-2.5 text-xs font-semibold ${si ? "bg-[#E9CF9F] text-tinta ring-2 ring-dorado" : "bg-white/95 text-neutral-700 hover:bg-white"}`}>
+                        <NivelIcono nivel={n} size={12} /> {titleCase(n.replace(" NIVEL", ""))}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <details open={masFiltros} onToggle={(e) => setMasFiltros(e.currentTarget.open)} className="group rounded-xl bg-white/5 ring-1 ring-white/10">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[13px] font-semibold text-white/90">
-                  <span>Más filtros{selInst.length + selNiv.length + selCal.length > 0 && <span className="ml-1.5 rounded-full bg-dorado px-1.5 py-0.5 text-[10px] text-tinta">{selInst.length + selNiv.length + selCal.length}</span>}</span>
+                  <span>Más filtros{selCal.length > 0 && <span className="ml-1.5 rounded-full bg-dorado px-1.5 py-0.5 text-[10px] text-tinta">{selCal.length}</span>}</span>
                   <ChevronDown className="transition group-open:rotate-180" style={{ width: 16, height: 16 }} />
                 </summary>
                 <div className="space-y-4 px-3 pb-3.5 pt-1">
-                  <MultiSelect label="Institución" options={optInstituciones} selected={selInst} onChange={setSelInst} placeholder="Todas las instituciones" buscar />
-                  <MultiSelect label="Nivel de atención" options={optNiveles} selected={selNiv} onChange={setSelNiv} placeholder="Todos los niveles" />
                   <MultiSelect label="Calidad de la ubicación" options={optCalidad} selected={selCal} onChange={setSelCal} placeholder="Todas" />
                 </div>
               </details>
@@ -558,12 +575,41 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             ))}
           </div>
 
+          {/* --- De lo general a lo específico: dónde estás y qué está filtrado, en todas las vistas --- */}
+          {hayFiltros && (
+            <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-[13px] sm:px-4 lg:mb-0">
+              <nav aria-label="Lugar elegido" className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+                {[
+                  ["Todo el país", selEnt.length + selMun.length > 0 ? () => { setSelMun([]); setSelEnt([]); } : null],
+                  ...(selEnt.length ? [[resumenSel(selEnt.map(nomEnt), "entidades"), selMun.length ? () => setSelMun([]) : null]] : []),
+                  ...(selMun.length ? [[resumenSel(selMun.map((m) => titleCase(m.split("||")[1])), "municipios"), null]] : []),
+                ].map(([t, f], i) => (
+                  <span key={i} className="flex min-w-0 items-center gap-1.5">
+                    {i > 0 && <ChevronRight aria-hidden="true" className="shrink-0 text-neutral-400" style={{ width: 14, height: 14 }} />}
+                    {f ? <button type="button" onClick={f} className="rounded font-semibold text-guinda underline-offset-2 hover:underline">{t}</button> : <b aria-current="location" className="text-neutral-900">{t}</b>}
+                  </span>
+                ))}
+              </nav>
+              {chipsFiltros.filter((c) => !/^[em]/.test(c.k)).map((c) => (
+                <span key={c.k} className="inline-flex max-w-full items-center gap-1 rounded-full bg-guinda/[0.08] py-0.5 pl-2.5 pr-1 text-xs font-semibold text-guindaDark">
+                  <span className="truncate">{c.t}</span>
+                  <button type="button" onClick={c.quitar} aria-label={`Quitar filtro ${c.t}`} className="grid h-5 w-5 shrink-0 place-items-center rounded-full hover:bg-guinda/15"><X style={{ width: 12, height: 12 }} /></button>
+                </span>
+              ))}
+              <span className="ml-auto flex items-center gap-3 text-xs">
+                {vista !== "resumen" && <span className="tabular-nums text-neutral-600">{fmtN(filtrados.length)} unidades</span>}
+                <button type="button" onClick={() => irA("filtros")} className="font-semibold text-guinda hover:underline lg:hidden">Cambiar</button>
+                <button type="button" onClick={limpiar} className="font-semibold text-guinda hover:underline">Quitar filtros</button>
+              </span>
+            </div>
+          )}
+
           <div className={vistaMain === "resumen" ? "space-y-4" : "hidden"}>
           <Resumen
             filtrados={filtrados} sinInst={sinInst} sinLugar={sinLugar} cuenta={cuenta} cuentaNivel={cuentaNivel} ambito={ambito}
             corte={catalogo.corte} corteLocal={catalogo.fuente === "navegador"}
             selEnt={selEnt} setSelEnt={setSelEnt} selMun={selMun} setSelMun={setSelMun} selInst={selInst} setSelInst={setSelInst} selNiv={selNiv} setSelNiv={setSelNiv}
-            onRevisar={() => { setSelCal(["excluida"]); irA("lista"); }} onMapear={() => irA("exportar")} onCatalogo={() => setPanelCatalogo(true)}
+            onLimpiar={limpiar} onRevisar={() => { setSelCal(["excluida"]); irA("lista"); }} onMapear={() => irA("exportar")} onCatalogo={() => setPanelCatalogo(true)}
             tarjetaUbicacion={tarjetaUbicacion}
           />
 
@@ -586,7 +632,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                     <p className="font-mono text-sm font-bold text-doradoOscuro">{nearest.u.CLUES}</p>
                     <p className="text-base font-bold leading-snug text-neutral-900 sm:text-lg">{titleCase(nearest.u["NOMBRE DE LA UNIDAD"])}</p>
                     <p className="text-sm text-guinda">{titleCase(nearest.u["NOMBRE DE LA INSTITUCION"])}</p>
-                    <p className="text-xs text-neutral-500">{titleCase(nearest.u.MUNICIPIO)}, {titleCase(nearest.u.ENTIDAD)} · {titleCase(nearest.u["NIVEL ATENCION"])}</p>
+                    <p className="text-xs text-neutral-500">{titleCase(nearest.u.MUNICIPIO)}, {nomEnt(nearest.u.ENTIDAD)} · {titleCase(nearest.u["NIVEL ATENCION"])}</p>
                   </div>
                 </div>
                 <div className="flex items-baseline justify-center gap-2 rounded-xl bg-fondo px-6 py-2.5 text-center sm:block sm:py-3">
