@@ -110,12 +110,16 @@ export const municipiosGeo = () =>
     })),
   })));
 
-/* Población (Censo 2020, INEGI) para tasas: mun = CVEGEO → habitantes (null = sin dato), ent = nombre sin acentos → habitantes */
+/* Población (Encuesta Intercensal 2025, INEGI) para tasas: mun = CVEGEO → habitantes, ent = nombre sin acentos → habitantes,
+   aprox = municipios cuya estimación tiene coeficiente de variación de 15% o más; der = lo mismo con derechohabientes */
+const porEntidad = (e) => new Map(Object.entries(e).map(([k, n]) => [fold(ENT_NOMBRES[+k - 1]), n]));
 let _pob = null;
 export const poblacion = () =>
   (_pob ??= gunzipB64(blob("d-pob")).then((P) => ({
     mun: new Map(Object.entries(P.p)),
-    ent: new Map(Object.entries(P.e).map(([k, n]) => [fold(ENT_NOMBRES[+k - 1]), n])),
+    aprox: new Set(P.cv),
+    ent: porEntidad(P.e),
+    der: Object.fromEntries(Object.entries(P.der).map(([g, d]) => [g, { mun: new Map(Object.entries(d.p)), ent: porEntidad(d.e), aprox: new Set(d.cv), total: d.t }])),
     total: Object.values(P.e).reduce((s, n) => s + n, 0),
   })).catch((e) => { _pob = null; throw e; }));
 

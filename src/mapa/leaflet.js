@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CALIDAD } from "../datos";
 import { LEAFLET_JS, instInfo, logoDe } from "../instituciones";
-import { esc, fmtKm, titleCase } from "../util";
+import { esc, fmtKm, nomEnt, titleCase } from "../util";
 
 /* Google Maps: cómo llegar (con origen si se conoce la ubicación del usuario) */
 export const urlComoLlegar = (u, origen) =>
@@ -30,7 +30,7 @@ export const popupHtml = (u, km, destacado) => {
     <p class="text-xs text-guinda">${esc(titleCase(u["NOMBRE DE LA INSTITUCION"]))}</p>
     <p class="pt-1 text-xs text-neutral-600">CLUES: <span class="rounded bg-dorado/15 px-1 font-mono font-semibold text-guindaDark">${esc(u.CLUES)}</span></p>
     <p class="text-[11px] text-neutral-500">${esc(titleCase(u["NIVEL ATENCION"]))} · ${esc(titleCase(u["NOMBRE TIPO ESTABLECIMIENTO"]))}</p>
-    <p class="text-[11px] text-neutral-500">${esc(titleCase(u.MUNICIPIO))}, ${esc(titleCase(u.ENTIDAD))}</p>
+    <p class="text-[11px] text-neutral-500">${esc(titleCase(u.MUNICIPIO))}, ${esc(nomEnt(u.ENTIDAD))}</p>
     ${km != null ? `<p class="text-xs font-semibold text-neutral-700">Distancia: ${fmtKm(km)}</p>` : ""}
     ${u._calidad ? `<p class="text-[11px] font-semibold" style="color:${CALIDAD[u._calidad].c}">⚠ Ubicación: ${CALIDAD[u._calidad].t.toLowerCase()}</p>` : ""}
   </div>

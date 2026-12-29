@@ -42,18 +42,21 @@ function jenks(v, n) {
 }
 
 export const METODOS = [
-  { id: "cuantiles", nombre: "Cuantiles (mismo número de municipios por clase)" },
-  { id: "jenks", nombre: "Cortes naturales (Jenks)" },
-  { id: "iguales", nombre: "Intervalos iguales" },
+  { id: "cuantiles", nombre: "Mismo número de municipios por color (cuantiles)" },
+  { id: "jenks", nombre: "Grupos parecidos entre sí (cortes naturales, Jenks)" },
+  { id: "iguales", nombre: "Rangos del mismo tamaño (intervalos iguales)" },
 ];
 
 export function clasificar(valores, n, metodo) {
   const v = valores.filter((x) => Number.isFinite(x));
   if (!v.length) return [];
+  // con pocos valores distintos (p. ej. 1, 2 y 6 unidades), cada uno lleva su propio color
+  const distintos = [...new Set(v)].sort((a, b) => a - b);
+  if (metodo !== "iguales" && distintos.length <= n) return [distintos[0], ...distintos];
   const f = metodo === "cuantiles" ? cuantiles : metodo === "iguales" ? iguales : jenks;
   // sin cortes repetidos (con pocos valores distintos salen menos clases)
   const c = f(v, n);
-  const u = [c[0]];
+  const u = c[1] === c[0] ? [c[0], c[0]] : [c[0]]; // el mínimo se repite tanto que forma su propia clase
   for (let i = 1; i < c.length; i++) if (c[i] > u[u.length - 1]) u.push(c[i]);
   if (u.length === 1) u.push(u[0]);
   return u;

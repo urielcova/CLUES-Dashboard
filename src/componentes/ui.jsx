@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { X, AlertTriangle, MapPinOff, ChevronDown, ChevronRight } from "lucide-react";
 import { CALIDAD } from "../datos";
 import { C, InstBadge, InstChip, NivelIcono } from "../instituciones";
-import { esc, fmtKm, fmtN, fold, titleCase } from "../util";
+import { esc, fmtKm, fmtN, fold, nomEnt, titleCase } from "../util";
 
 /* ------------------------------------------------------------------ */
 /* 4. COMPONENTES DE UI                                                */
@@ -63,8 +63,9 @@ export function MultiSelect({ label, options, selected, onChange, placeholder, b
                   <input type="checkbox" checked={sel.has(o.value)} onChange={() => toggle(o.value)} className="mt-0.5 shrink-0" style={{ accentColor: C.guinda, width: 16, height: 16 }} />
                   <span className="min-w-0 flex-1 leading-snug" style={{ overflowWrap: "anywhere" }}>
                     {o.label}
-                    {o.sub && <span className="mt-0.5 block text-[10.5px] font-semibold uppercase tracking-wide text-neutral-400">{o.sub}</span>}
+                    {o.sub && <span className="mt-0.5 block text-xs text-neutral-500">{o.sub}</span>}
                   </span>
+                  {o.n != null && <span className={`shrink-0 text-xs tabular-nums ${o.n ? "text-neutral-600" : "text-neutral-400"}`}>{fmtN(o.n)}</span>}
                 </label>
               </li>
             ))}
@@ -74,15 +75,6 @@ export function MultiSelect({ label, options, selected, onChange, placeholder, b
           <div className="border-t border-neutral-100 p-2 text-right">
             <button type="button" onClick={() => setAbierto(false)} className="rounded-md px-3 py-1 text-xs font-bold text-white" style={{ background: C.guinda }}>Listo</button>
           </div>
-        </div>
-      )}
-      {selected.length > 1 && selected.length <= 8 && (
-        <div className="mt-1.5 flex flex-wrap gap-1">
-          {selected.map((v) => (
-            <button key={v} type="button" onClick={() => toggle(v)} className="flex max-w-full items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[11px] text-white hover:bg-white/25" title="Quitar">
-              <span className="truncate">{porValor.get(v)?.label || v}</span> <X style={{ width: 11, height: 11 }} />
-            </button>
-          ))}
         </div>
       )}
     </div>
@@ -127,7 +119,7 @@ export function UnidadCard({ u, activa, distancia, onClick }) {
         </span>
         <span className="mt-1 block text-sm font-semibold leading-snug text-neutral-800 group-hover:text-guinda">{titleCase(u["NOMBRE DE LA UNIDAD"])}</span>
         <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-neutral-600">
-          <span>{titleCase(u.MUNICIPIO)}, {titleCase(u.ENTIDAD)}</span> <span className="inline-flex items-center gap-1 font-medium text-neutral-700"><NivelIcono nivel={u["NIVEL ATENCION"]} size={11} />{titleCase(u["NIVEL ATENCION"])}</span>
+          <span>{titleCase(u.MUNICIPIO)}, {nomEnt(u.ENTIDAD)}</span> <span className="inline-flex items-center gap-1 font-medium text-neutral-700"><NivelIcono nivel={u["NIVEL ATENCION"]} size={11} />{titleCase(u["NIVEL ATENCION"])}</span>
         </span>
         {(u._calidad === 1 || u._calidad === 2 || u._calidad === 6) && (
           <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold" style={{ color: CALIDAD[u._calidad].c }}>

@@ -4,7 +4,7 @@ import LOGOS from "../logos.json";
 import { CALIDAD, ENT_NOMBRES, cargarDetalles, detalleDe } from "../datos";
 import { C, InstBadge, NivelIcono, instColor, instInfo } from "../instituciones";
 import { urlComoLlegar, urlVerEnMaps } from "../mapa/leaflet";
-import { DIAS, abiertoAhora, fmtKm, fold, rango, titleCase } from "../util";
+import { DIAS, abiertoAhora, fmtKm, fold, rango, nomEnt, titleCase } from "../util";
 
 /* ------------------------------------------------------------------ */
 /* 4b. FICHA DE LA UNIDAD (ventana emergente con pestañas)              */
@@ -89,7 +89,7 @@ export function FichaUnidad({ u, userPos, km, esCercana, onClose, onVerMapa }) {
           </div>
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-white/85">
             <span className="flex items-center gap-1"><Layers style={{ width: 13, height: 13 }} /> {titleCase(u["NIVEL ATENCION"])}</span>
-            <span className="flex items-center gap-1"><MapPin style={{ width: 13, height: 13 }} /> {titleCase(u.MUNICIPIO)}, {titleCase(u.ENTIDAD)}</span>
+            <span className="flex items-center gap-1"><MapPin style={{ width: 13, height: 13 }} /> {titleCase(u.MUNICIPIO)}, {nomEnt(u.ENTIDAD)}</span>
             {km != null && <span className="flex items-center gap-1 font-semibold text-white"><Navigation style={{ width: 13, height: 13 }} /> {fmtKm(km)}</span>}
             {abierto != null && (
               <span className="flex items-center gap-1 font-semibold" style={{ color: abierto ? "#bbf7d0" : "#fecaca" }}>
@@ -150,8 +150,8 @@ export function FichaUnidad({ u, userPos, km, esCercana, onClose, onVerMapa }) {
                   <p className="font-bold">Ubicación: {CALIDAD[u._calidad].t}</p>
                   <p className="text-neutral-700">
                     {CALIDAD[u._calidad].d}
-                    {u._calidad === 6 && ` La coordenada cae en ${u._cae >= 0 ? titleCase(ENT_NOMBRES[u._cae]) : "—"}, igual que su código postal; probablemente la entidad registrada (${titleCase(u.ENTIDAD)}) es la incorrecta.`}
-                    {u._calidad === 4 && ` La coordenada registrada (${u._latReg?.toFixed(5)}, ${u._lngReg?.toFixed(5)}) cae en ${u._cae >= 0 ? titleCase(ENT_NOMBRES[u._cae]) : "un punto fuera de México"}, no en ${titleCase(u.ENTIDAD)}. No se muestra en el mapa ni se usa para buscar la unidad más cercana.`}
+                    {u._calidad === 6 && ` La coordenada cae en ${u._cae >= 0 ? nomEnt(ENT_NOMBRES[u._cae]) : "—"}, igual que su código postal; probablemente la entidad registrada (${nomEnt(u.ENTIDAD)}) es la incorrecta.`}
+                    {u._calidad === 4 && ` La coordenada registrada (${u._latReg?.toFixed(5)}, ${u._lngReg?.toFixed(5)}) cae en ${u._cae >= 0 ? nomEnt(ENT_NOMBRES[u._cae]) : "un punto fuera de México"}, no en ${nomEnt(u.ENTIDAD)}. No se muestra en el mapa ni se usa para buscar la unidad más cercana.`}
                     {u._calidad === 2 && " Se muestra en el mapa con un anillo, pero no se usa para buscar la unidad más cercana."}
                     {u._calidad === 0 && " Validada contra el Marco Geoestadístico INEGI 2025."}
                   </p>

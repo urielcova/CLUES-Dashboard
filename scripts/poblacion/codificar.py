@@ -1,68 +1,63 @@
-"""Población municipal para las tasas por 10,000 habitantes.
+"""Población y derechohabientes por entidad y municipio para las tasas de establecimientos.
 
-Fuente: INEGI, Censo de Población y Vivienda 2020, principales resultados por localidad (ITER):
-https://www.inegi.org.mx/contenidos/programas/ccpv/2020/datosabiertos/iter/iter_00_cpv2020_csv.zip
+Fuente: INEGI, Encuesta Intercensal 2025, principales resultados (datos abiertos, CSV):
+https://www.inegi.org.mx/programas/eic/2025/  →  conjunto_de_datos_eic2025_105_csv.zip
 
-Uso:  pip install shapely numpy
-      python3 scripts/poblacion/codificar.py <iter_00_cpv2020_csv.zip> <carpeta_datos_del_repo>
+Uso:  python3 scripts/poblacion/codificar.py <conjunto_de_datos_eic2025_105_csv.zip> <carpeta_datos_del_repo>
 
-Los municipios creados después del Censo se reconstruyen sumando las localidades de 2020 que caen dentro de sus
-límites actuales (Marco Geoestadístico 2025), y esa población se resta a su municipio de origen. Si la localidad
-que los forma estaba conurbada con otra en 2020 no se puede separar: ese municipio y el de origen quedan sin dato (null).
-Salida: poblacion.json.gz {anio, fuente, e: {entidad: habitantes}, p: {CVEGEO: habitantes | null}}
+POBTOT es la población en viviendas particulares habitadas (no incluye viviendas colectivas) y es una estimación:
+«cv» lista los municipios con coeficiente de variación de 15% o más (precisión moderada o baja según INEGI).
+
+Derechohabientes = población afiliada (PDER_SS) × porcentaje afiliado a la institución. INEGI agrupa ISSSTE con los
+institutos estatales, y Pemex con Defensa y Marina. Su CV se aproxima combinando el de ambos datos (raíz de la suma de
+cuadrados). «MI» (muestra insuficiente) se guarda como null.
+Salida: poblacion.json.gz {anio, fuente, e: {entidad: habitantes}, p: {CVEGEO: habitantes}, cv: [CVEGEO],
+                           der: {imss | issste | pdm: {t: total, e: {entidad: n}, p: {CVEGEO: n}, cv: [CVEGEO]}}}
 """
-import csv, gzip, io, json, os, re, sys, zipfile
-from collections import defaultdict
-import numpy as np
-import shapely
+import csv, gzip, io, json, math, os, sys, zipfile
 
 ZIP, DATOS = sys.argv[1], sys.argv[2]
-# Conurbados en 2020: no se pueden separar por localidad (clave nueva → municipio de origen)
-NO_SEPARABLES = {"24059": "24028"}
+DERECHO = {"imss": "PCN_PDER_IMSS", "issste": "PCN_PDER_ISTE", "pdm": "PCN_PAFIL_PDOM"}
 
 
-def grados(s):
-    d, m, seg, h = re.match(r"\s*(\d+)\D+(\d+)'+\s*([\d.]+)\"?\s*([NSEWO])", s).groups()
-    v = int(d) + int(m) / 60 + float(seg) / 3600
-    return -v if h in "SWO" else v
+def num(x):
+    return None if x.strip() in ("MI", "") else float(x)
 
 
 def main():
-    claves = json.load(gzip.open(os.path.join(DATOS, "municipios.json.gz")))["k"]
+    claves = json.loads(gzip.open(os.path.join(DATOS, "municipios.json.gz")).read())["k"]
     z = zipfile.ZipFile(ZIP)
-    nombre = next(n for n in z.namelist() if "/conjunto_de_datos/" in n and n.endswith(".csv"))
-    pob, locs = {}, defaultdict(list)
-    for r in csv.DictReader(io.TextIOWrapper(z.open(nombre), encoding="utf-8-sig")):
-        e, m, l = r["ENTIDAD"].zfill(2), r["MUN"].zfill(3), r["LOC"].zfill(4)
-        if m == "000":
+    nombre = next(n for n in z.namelist() if n.startswith("conjunto_de_datos/") and n.endswith(".csv"))
+    valor, cv, der, dcv = {}, {}, {g: {} for g in DERECHO}, {g: {} for g in DERECHO}
+    for r in csv.DictReader(io.TextIOWrapper(z.open(nombre), encoding="latin-1")):
+        if r["CVE_LOC"] != "0000" or r["CVE_MUN"] == "997":  # solo totales de país, entidad y municipio
             continue
-        if l == "0000":
-            pob[e + m] = int(r["POBTOT"])
-        elif r["LATITUD"].strip():
-            locs[e].append((e + m, r["NOM_LOC"], int(r["POBTOT"]), grados(r["LONGITUD"]), grados(r["LATITUD"])))
-    total = sum(pob.values())
-    ent = defaultdict(int)
-    for k, v in pob.items():
-        ent[k[:2]] += v
-    nuevos = [k for k in claves if k not in pob]
-    for k in nuevos:
-        if k in NO_SEPARABLES:
-            continue
-        M = json.load(gzip.open(os.path.join(DATOS, "marco", "mun", f"{k[:2]}.json.gz")))
-        anillos = M["g"][M["k"].index(k)]
-        poli = shapely.union_all([shapely.make_valid(shapely.Polygon(np.cumsum(np.array(f, float).reshape(-1, 2), axis=0) / M["q"])) for f in anillos])
-        dentro = [x for x in locs[k[:2]] if poli.contains(shapely.Point(x[3], x[4]))]
-        pob[k] = sum(x[2] for x in dentro)
-        for origen, _, p, _, _ in dentro:
-            pob[origen] -= p
-        print(k, pob[k], "habitantes en", len(dentro), "localidades; origen", {x[0] for x in dentro}, "mayores", sorted(((x[2], x[1]) for x in dentro), reverse=True)[:3])
-    assert sum(pob.values()) == total, "la población total cambió"
-    for k, origen in NO_SEPARABLES.items():
-        pob[k] = pob[origen] = None
-    out = {"anio": 2020, "fuente": "INEGI, Censo de Población y Vivienda 2020", "e": dict(ent), "p": {k: pob[k] for k in claves}}
-    with gzip.GzipFile(os.path.join(DATOS, "poblacion.json.gz"), "wb", 9, mtime=0) as f:
-        f.write(json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode())
-    print("total", total, "municipios", len(claves), "KB", os.path.getsize(os.path.join(DATOS, "poblacion.json.gz")) // 1024)
+        k = r["CVE_ENT"] + r["CVE_MUN"]
+        if r["ESTIMADOR"] == "Valor":
+            valor[k] = int(r["POBTOT"])
+            for g, c in DERECHO.items():
+                a, b = num(r["PDER_SS"]), num(r[c])
+                der[g][k] = None if a is None or b is None else round(a * b / 100)
+        elif r["ESTIMADOR"] == "Coeficiente de variación":
+            cv[k] = float(r["POBTOT"])
+            for g, c in DERECHO.items():
+                dcv[g][k] = math.hypot(num(r["PDER_SS"]) or 0, num(r[c]) or 0)
+    mun = {k: v for k, v in valor.items() if k[2:] != "000"}
+    ent = {k[:2]: v for k, v in valor.items() if k[2:] == "000" and k != "00000"}
+    assert set(mun) == set(claves), "los municipios no coinciden con el Marco Geoestadístico"
+    assert sum(mun.values()) == sum(ent.values()) == valor["00000"], "los totales no cuadran"
+    out = {"anio": 2025, "fuente": "INEGI, Encuesta Intercensal 2025", "e": ent, "p": {k: mun[k] for k in claves}, "cv": [k for k in claves if cv[k] >= 15]}
+    out["der"] = {}
+    for g in DERECHO:
+        d = der[g]
+        t = d["00000"]
+        assert abs(sum(d[k] or 0 for k in claves) - t) < t * 0.002, f"los derechohabientes ({g}) no cuadran"  # solo redondeo
+        out["der"][g] = {"t": t, "e": {k: d[k + "000"] for k in ent}, "p": {k: d[k] for k in claves}, "cv": [k for k in claves if d[k] and dcv[g][k] >= 15]}
+        print(g, t, "sin dato:", sum(d[k] is None for k in claves), "CV >= 15%:", len(out["der"][g]["cv"]))
+    ruta = os.path.join(DATOS, "poblacion.json.gz")
+    with open(ruta, "wb") as f:
+        f.write(gzip.compress(json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0))
+    print("total", valor["00000"], "municipios", len(mun), "con CV >= 15%:", len(out["cv"]), "KB", os.path.getsize(ruta) // 1024)
 
 
 main()
