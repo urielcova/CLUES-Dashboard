@@ -11,7 +11,7 @@ import { fmtN, fold, guardarArchivo, nomEnt, titleCase } from "../util";
 import { FORMATOS, FUENTES, componer, tamPuntos, fuentePorId, preparar, seccionesLeyenda } from "./componer";
 import { crearZip } from "./zip";
 import { METODOS } from "./clasificar";
-import { GRUPOS_PALETA, PALETAS_CATEGORICAS, PALETAS_SECUENCIALES, rampa } from "./paletas";
+import { coloresDistintos, GRUPOS_PALETA, PALETAS_CATEGORICAS, PALETAS_SECUENCIALES, rampa } from "./paletas";
 import { VistaGrande } from "./VistaGrande";
 import { SvgCtx } from "./svgCtx";
 import { contarAjustes } from "./cambios";
@@ -30,6 +30,7 @@ const DEF = {
   clases: 5,
   paleta: "azul",
   paletaCat: "institucional",
+  numJur: true,
   bordesMun: true,
   colorMar: "#e4eff5",
   colorInset: C.guinda,
@@ -292,7 +293,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
     () => (geo ? { ...geo, unidades: filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc, tasa, med, recPuntos, paises, casetas } : null),
     [geo, filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc, tasa, med, recPuntos, paises, casetas]
   );
-  const claves = [o.encuadre, o.municipios, o.medida, o.metodo, o.clases, o.paleta, o.paletaCat, o.soloSeleccion, o.invertir, o.paletaPersonal, o.contornoJur.ver, o.det.salud, o.det.radio, o.contorno.modo, contar, o.puntos.ver, o.puntos.segun];
+  const claves = [o.encuadre, o.municipios, o.medida, o.metodo, o.clases, o.paleta, o.paletaCat, o.numJur, o.soloSeleccion, o.invertir, o.paletaPersonal, o.contornoJur.ver, o.det.salud, o.det.radio, o.contorno.modo, contar, o.puntos.ver, o.puntos.segun];
   const prep = useMemo(() => (g ? preparar(g, opc) : null), [g, ...claves]); // eslint-disable-line react-hooks/exhaustive-deps
   const formato = FORMATOS.find((f) => f.id === o.formato) || FORMATOS[0];
 
@@ -632,7 +633,8 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
               {o.municipios === "jurisdiccion" && (
                 <div>
                   <Etq>Colores</Etq>
-                  <div className="space-y-0.5">{PALETAS_CATEGORICAS.map((p) => <BotonPaleta key={p.id} nombre={p.nombre} activa={o.paletaCat === p.id} onClick={() => cambia("paletaCat", p.id)} colores={p.c.slice(0, 8)} />)}</div>
+                  <div className="space-y-0.5">{PALETAS_CATEGORICAS.map((p) => <BotonPaleta key={p.id} nombre={p.nombre} activa={o.paletaCat === p.id} onClick={() => cambia("paletaCat", p.id)} colores={coloresDistintos(p.c, 8).slice(0, 8)} />)}</div>
+                  {!prep?.nacional && <div className="mt-2"><Interruptor checked={o.numJur} onChange={(v) => cambia("numJur", v)}>Número en el mapa y la leyenda</Interruptor></div>}
                   {cargandoJur && <p className="mt-2 flex items-center gap-1.5 text-xs text-neutral-600"><Loader2 className="animate-spin" style={{ width: 13, height: 13 }} /> Cargando jurisdicciones…</p>}
                   <p className="mt-2 text-xs leading-snug text-neutral-600">Cada municipio toma la jurisdicción de la mayoría de sus unidades en el catálogo CLUES.</p>
                 </div>

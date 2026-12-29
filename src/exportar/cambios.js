@@ -15,7 +15,7 @@ export function contarAjustes(o, def, { usaDetalle, elegidos = 0, vista = null, 
   const si = (condicion, total) => (condicion ? total : 0);
   const r = {
     municipios: o.municipios === "ninguno" ? 0
-      : o.municipios === "jurisdiccion" ? 1 + n("paletaCat")
+      : o.municipios === "jurisdiccion" ? 1 + n("paletaCat", "numJur")
       : (n("medida", "contar") > 0) + (n("paleta") > 0 || (o.paleta === "personal" && n("paletaPersonal") > 0)) + n("invertir", "clases", "metodo"),
     puntos: si(o.puntos.ver, 1 + en("puntos", "segun", "tam", "opacidad", "color", "formas", "contorno")),
     interes: elegidos + si(elegidos > 0, n("etiquetaSel", "tamSel", "colorSel", "soloSeleccion")),
