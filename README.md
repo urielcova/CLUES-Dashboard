@@ -11,7 +11,7 @@ Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (
 - **Recursos** (cierre 2025) en todo el tablero: panel «Con qué cuentan» en el Resumen (totales, tasas y comparación con el país), comparación por entidad o municipio de 15 recursos, filtros con deslizadores (camas, consultorios, quirófanos, médicos y enfermería desde un mínimo) y con o sin 27 servicios y equipos, cifras en popups y tarjetas, orden de la lista y columnas en el CSV.
 - Ficha por unidad con su pestaña de recursos (desglose por especialidad) e indicaciones en Google Maps.
 - Panel **Catálogo** para revisar y cargar un archivo nuevo (clic o arrastrar).
-- Pestaña **Mapear** (también en la barra inferior del celular) para presentaciones con los filtros activos. Se organiza en cuatro pestañas: *Contenido* (mapas listos para empezar y qué se muestra), *Capas* (sobre qué), *Diseño* (cómo se ve) y *Descargar*; cada sección indica en su encabezado qué tiene activo. Incluye formatos 16:9, 4:3, cuadrado, vertical y carta; concentración por municipio de unidades, hospitales o cualquier recurso (número total, según habitantes o derechohabientes, o por 1,000 km²; cuantiles / Jenks / intervalos iguales) o jurisdicciones sanitarias; 19 fuentes, tamaño y color del texto; paletas generales, institucionales, por padecimiento, aptas para daltonismo y personalizadas (con opción de invertir); tamaño (fijo o según un recurso, como las camas), color y forma de los puntos; establecimientos de interés; leyenda, mapa de ubicación, norte, escala y fuente. Capas de referencia (países vecinos, carreteras y caminos, casetas de cobro, ríos, zonas urbanas, localidades), contorno de jurisdicciones, áreas de cobertura por distancia y mapa de calor; logo propio; leyenda al lado o dentro del mapa con textos editables; encuadre manual (arrastrar y acercar). Descarga en PNG (hasta 3×) o SVG editable, o copia directa al portapapeles. También genera un ZIP con un mapa por entidad o por jurisdicción. La lámina se compone sola para que nada se encime ni se recorte: nombres con guía, escala y norte en la esquina libre, y panel que ajusta su altura.
+- Pestaña **Mapear** (también en la barra inferior del celular) para presentaciones con los filtros activos. Se organiza en cuatro pestañas: *Contenido* (mapas listos para empezar y qué se muestra), *Capas* (sobre qué), *Diseño* (cómo se ve) y *Descargar*; cada sección indica en su encabezado qué tiene activo. «Ver en grande» muestra la lámina completa, tal como se descarga, para acercarla y revisarla antes de exportar. Incluye formatos 16:9, 4:3, cuadrado, vertical y carta; concentración por municipio de unidades, hospitales o cualquier recurso (número total, según habitantes o derechohabientes, o por 1,000 km²; cuantiles / Jenks / intervalos iguales) o jurisdicciones sanitarias; 19 fuentes, tamaño y color del texto; paletas generales, institucionales, por padecimiento, aptas para daltonismo y personalizadas (con opción de invertir); tamaño (fijo o según un recurso, como las camas), color y forma de los puntos; establecimientos de interés; leyenda, mapa de ubicación, norte, escala y fuente. Capas de referencia (países vecinos, carreteras y caminos, casetas de cobro, ríos, zonas urbanas, localidades), contorno de jurisdicciones, áreas de cobertura por distancia y mapa de calor; logo propio; leyenda al lado o dentro del mapa con textos editables; encuadre manual (arrastrar y acercar). Descarga en PNG (hasta 3×) o SVG editable, o copia directa al portapapeles. También genera un ZIP con un mapa por entidad o por jurisdicción. La lámina se compone sola para que nada se encime ni se recorte: nombres con guía, escala y norte en la esquina libre, y panel que ajusta su altura.
 
 ## Archivos
 | Ruta | Contenido |
@@ -19,7 +19,7 @@ Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (
 | `src/main.jsx`, `src/App.jsx` | Punto de entrada y carga del catálogo (publicado o subido) |
 | `src/Dashboard.jsx` | Tablero: filtros, resumen, mapa, lista y exportación |
 | `src/mapa/` | Mapa Leaflet (`MapaClues.jsx`), capa de puntos en canvas y popups |
-| `src/exportar/` | Pestaña «Mapear»: panel (`ExportarMapa.jsx`, `controles.jsx`), composición (`componer.js`), paletas, clasificación y salida SVG |
+| `src/exportar/` | Pestaña «Mapear»: panel (`ExportarMapa.jsx`, `controles.jsx`), vista previa a pantalla completa (`VistaGrande.jsx`), composición (`componer.js`), paletas, clasificación y salida SVG |
 | `src/componentes/` | Controles (`ui.jsx`), ficha de la unidad y panel de catálogo |
 | `src/datos.js`, `src/util.js` | Lectura de los datos comprimidos y utilidades (distancias, horarios, CSV, IndexedDB) |
 | `src/instituciones.jsx`, `src/estilos.js` | Instituciones, colores, logos y estilos propios |
@@ -96,3 +96,16 @@ Las medidas se definen con la **población total**, que es la que sirve para com
 - INEGI, SICT e IMT, Red Nacional de Caminos 2026 (carreteras, enlaces, caminos y casetas de cobro).
 - Natural Earth (ríos y lagos a escala nacional).
 - © colaboradores de OpenStreetMap, licencia ODbL (mapa de calles y países vecinos; estos últimos vía [geo-maps](https://github.com/simonepri/geo-maps)).
+
+## Créditos
+Proyecto personal e independiente, hecho a partir de fuentes abiertas. Creado por [urielcovaa](https://github.com/urielcova) (idea, dirección y revisión) y [Claude](https://claude.com/claude-code) (diseño y programación, inteligencia artificial de Anthropic). Los nombres del pie de página, `app.js` e `index.html` salen de `src/creditos.json`.
+
+## Licencia
+El código se publica con la licencia [PolyForm Noncommercial 1.0.0](LICENSE). Este resumen es solo una guía; lo que vale es el texto de la licencia.
+
+- **Se puede** usar, copiar, modificar y compartir con fines no comerciales. Incluye el uso por instituciones de gobierno, de salud pública, educativas y de investigación pública, y por organizaciones de beneficencia.
+- **Al compartirlo**, con o sin cambios, hay que incluir la licencia (o su liga) y las líneas «Required Notice» con el nombre del autor.
+- **No se puede** usar con fines comerciales sin permiso. Para pedirlo, abre un [issue](https://github.com/urielcova/CLUES-Dashboard/issues).
+- **Los mapas y tablas que descargues** se pueden usar en presentaciones, informes y publicaciones, citando las fuentes que aparecen en ellos.
+
+La licencia no cubre lo que pertenece a otros: los datos de `datos/` conservan los términos de sus fuentes (DGIS, INEGI, SICT, IMT, Natural Earth y OpenStreetMap, ODbL); los nombres y logotipos son de sus instituciones y se usan solo para identificarlas; y React, Leaflet y Lucide conservan sus propias licencias (MIT, BSD-2-Clause e ISC). Este tablero es un proyecto personal, no una publicación oficial de esas instituciones.

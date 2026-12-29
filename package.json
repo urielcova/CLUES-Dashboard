@@ -1,6 +1,7 @@
 {
   "name": "clues-dashboard",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "description": "Tablero del Catálogo CLUES (DGIS) con mapa",
   "scripts": {
     "build": "node scripts/build.mjs",

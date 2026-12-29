@@ -36,7 +36,7 @@ export const esDelPrograma = (det) => (u) => u["NOMBRE DE LA INSTITUCION"] === I
 export const esHospital = (u) => /^DE HOSPITALIZACI/.test(u["NOMBRE TIPO ESTABLECIMIENTO"]);
 
 /* Qué se cuenta: "unidades", "hospitales" o el id de un recurso (recursos.js). valor(u) es lo que suma cada unidad; null = no lo reporta */
-const ESCALA = { 1000: ["mil", "por mil"], 10000: ["10 mil", "por 10 mil"], 100000: ["100 mil", "por 100 mil"], 1000000: ["millón de", "por millón"] };
+export const ESCALA = { 1000: ["mil", "por mil"], 10000: ["10 mil", "por 10 mil"], 100000: ["100 mil", "por 100 mil"], 1000000: ["millón de", "por millón"] };
 export function medida(contar) {
   const rec = recursoPorId(contar);
   if (rec) return { ...rec, rec, valor: (u) => recursoDe(u, rec.id) };
@@ -61,6 +61,7 @@ export function armarTasa({ pob, grupo, base, contar, det }) {
     por: m.por,
     unidad: `por cada ${largo} ${personas}`,
     corto,
+    cortoP: `${corto}${m.por === 1e6 ? " de" : ""} ${der ? "derechohabientes" : "habitantes"}`,
     que: m.nombre,
     valor: (u) => (programa(u) ? 0 : m.valor(u)),
     cuenta: (u) => !programa(u) && m.valor(u) > 0,

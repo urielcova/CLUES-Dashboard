@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Filter, RotateCcw, X, Crosshair, Database, Search, AlertTriangle, Loader2, Navigation, MousePointerClick, MapPinOff, ChevronDown, ChevronRight, Route, Map as MapIcon, Target, FileText, ShieldCheck, Download, UploadCloud, Home, List as ListIcon, Eye, Presentation } from "lucide-react";
+import CREDITOS from "./creditos.json";
 import { ExportarMapa } from "./exportar/ExportarMapa";
 import { Cabecera, PieInstituciones } from "./componentes/Cabecera";
 import { CatalogoPanel } from "./componentes/CatalogoPanel";
@@ -954,6 +955,9 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
           <footer className={`${vistaMain === "mapa" ? "hidden" : ""} pb-4 pt-2 text-[11px] leading-relaxed text-neutral-500`}>
             Fuentes: Secretaría de Salud (DGIS), catálogo CLUES, <span className="font-medium">{catalogo.archivo}</span>, y Recursos en Salud, cierre 2025. Incluye las {fmtN(data.length)} unidades con estatus “En operación” y nivel de atención primero, segundo o tercero.
             Distancias calculadas con la fórmula de Haversine (línea recta, radio terrestre 6,371 km).
+            <span className="mt-2 block text-[10px]">
+              Creado por {CREDITOS.autores.map((a, i) => <span key={a.nombre}>{i > 0 && " y "}<a href={a.url} target="_blank" rel="noopener noreferrer" title={a.rol} className="underline-offset-2 hover:text-guinda hover:underline">{a.nombre}{a.cuenta && ` (${a.cuenta})`}</a></span>)}. <a href={CREDITOS.licencia.url} target="_blank" rel="noopener noreferrer" title={`${CREDITOS.licencia.nombre}: uso no comercial`} className="underline-offset-2 hover:text-guinda hover:underline">Licencia</a>
+            </span>
           </footer>
         </main>
       </div>
