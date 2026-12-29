@@ -12,7 +12,7 @@ const recursosHtml = (u) => {
   const xs = PRINCIPALES.map(([id, t]) => [t, valorDe(id, i)]);
   if (!xs.some(([, v]) => v > 0)) return "";
   const con = SERVICIOS.filter((s) => CLAVE_POPUP.includes(s.id) && s.fn(i)).map((s) => s.nombre.toLowerCase());
-  return `<dl class="grid grid-cols-4 gap-0.5 border-t border-neutral-100 px-1.5 py-2 text-center" aria-label="Recursos al cierre de 2025">${xs.map(([t, v]) => `<div class="flex min-w-0 flex-col-reverse"><dt class="text-[10px] leading-tight text-neutral-600">${t}</dt><dd class="m-0 text-sm font-bold leading-tight tabular-nums text-guindaDark" style="margin:0">${v === null ? "s/d" : fmtN(v)}</dd></div>`).join("")}</dl>${con.length ? `<p class="px-3.5 pb-2 text-[11px] leading-snug text-neutral-600">Con ${esc(con.join(", "))}</p>` : ""}`;
+  return `<dl class="flex justify-around gap-x-2 border-t border-neutral-100 px-2 py-2 text-center" aria-label="Recursos al cierre de 2025">${xs.map(([t, v]) => `<div class="flex min-w-0 flex-col-reverse"><dt class="text-[10px] leading-tight text-neutral-600" style="font-size:clamp(8.5px,2.9vw,10px)">${t}</dt><dd class="m-0 text-sm font-bold leading-tight tabular-nums text-guindaDark" style="margin:0">${v === null ? "s/d" : fmtN(v)}</dd></div>`).join("")}</dl>${con.length ? `<p class="px-3.5 pb-2 text-[11px] leading-snug text-neutral-600">Con ${esc(con.join(", "))}</p>` : ""}`;
 };
 
 /* Google Maps: cómo llegar (con origen si se conoce la ubicación del usuario) */
@@ -58,7 +58,7 @@ export const svgI = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill
 export const ICO_LOCATE = svgI('<circle cx="12" cy="12" r="3.2" fill="currentColor"/><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/>');
 export const ICO_EXPAND = svgI('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>');
 export const ICO_GMAPS = svgI('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>') ;
-export const popupOpts = () => { const w = Math.min(290, Math.max(210, (window.innerWidth || 400) - 92)); return { className: "clues-popup", minWidth: Math.min(240, w), maxWidth: w, autoPanPaddingTopLeft: [56, 112], autoPanPaddingBottomRight: [8, 120] }; };
+export const popupOpts = () => { const w = Math.min(290, Math.max(210, (window.innerWidth || 400) - 92)); return { className: "clues-popup", minWidth: Math.min(240, w), maxWidth: w, autoPanPaddingTopLeft: [56, 58], autoPanPaddingBottomRight: [8, 120] }; };
 
 /* Carga Leaflet (UMD) una sola vez desde cdnjs */
 export function useLeaflet() {

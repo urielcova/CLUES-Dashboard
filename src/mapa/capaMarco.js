@@ -9,6 +9,7 @@
    Modos (fijarModo): base = lo anterior sin carreteras; vias = Red Nacional de Caminos; casetas = casetas de cobro.
    «vias» y «casetas» son capas que también se pueden poner sobre OpenStreetMap, satélite o Google. */
 import { marcoEntidad, marcoLocalidades, rncCasetas, rncEntidad, rncNacional } from "../datos";
+import { colocador } from "./rotulos";
 
 const PADM = 0.15;
 const ZOOM_CASETAS = 7;
@@ -47,7 +48,7 @@ const nivelVia = (t) => { for (let i = 0; i < JERARQUIA.length; i++) if (JERARQU
 const escalaVia = (z) => (z >= 18 ? 2.6 : z >= 17 ? 2 : z >= 16 ? 1.5 : z >= 15 ? 1.15 : z >= 14 ? 0.85 : z >= 13 ? 0.65 : z >= 12 ? 0.5 : 0.4);
 const PRINC = /^(Avenida|Boulevard|Calzada|Carretera|Periférico|Viaducto|Eje Vial|Circunvalación|Libramiento|Autopista)$/;
 
-export function crearCapaMarco(L, entidadesVisibles) {
+export function crearCapaMarco(L, entidadesVisibles, capaPuntos) {
   return L.Layer.extend({
     initialize() { this._modo = { base: false, vias: false, casetas: false }; this._loc = null; this._rnc = null; this._cas = null; this._rncEnt = new Map(); this._ent = new Map(); this._pidiendo = new Set(); },
     // cambiar solo mientras la capa no está en el mapa (la atribución depende del modo)
@@ -70,12 +71,17 @@ export function crearCapaMarco(L, entidadesVisibles) {
       const c = (this._canvas = L.DomUtil.create("canvas", "leaflet-zoom-animated"));
       c.style.pointerEvents = "none";
       map.getPane("marco").appendChild(c);
+      // los nombres van en su propio lienzo: se reacomodan cuando cambian los puntos, sin volver a dibujar calles
+      this._rot = L.DomUtil.create("canvas", "leaflet-zoom-animated", map.getPane("marco"));
+      this._rot.style.pointerEvents = "none";
+      map.on("clues:puntos", this._rotular, this);
       map.on("moveend zoomend resize viewreset", this._reset, this);
       map.on("zoomanim", this._animar, this);
       this._reset();
     },
     onRemove(map) {
-      L.DomUtil.remove(this._canvas);
+      L.DomUtil.remove(this._canvas); L.DomUtil.remove(this._rot);
+      map.off("clues:puntos", this._rotular, this);
       map.off("moveend zoomend resize viewreset", this._reset, this);
       map.off("zoomanim", this._animar, this);
     },
@@ -84,7 +90,7 @@ export function crearCapaMarco(L, entidadesVisibles) {
       const scale = map.getZoomScale(e.zoom, this._zoom);
       const half = map.getSize().multiplyBy(0.5 + PADM);
       const tl = half.multiplyBy(-scale).add(map.project(this._center, e.zoom)).subtract(map._getNewPixelOrigin(e.center, e.zoom));
-      L.DomUtil.setTransform(this._canvas, tl, scale);
+      L.DomUtil.setTransform(this._canvas, tl, scale); L.DomUtil.setTransform(this._rot, tl, scale);
     },
     _cargar() {
       const z = this._map.getZoom(), { base, vias, casetas } = this._modo;
@@ -129,9 +135,10 @@ export function crearCapaMarco(L, entidadesVisibles) {
       const size = map.getSize();
       const pad = (this._pad = size.multiplyBy(PADM).round());
       const W = size.x + pad.x * 2, H = size.y + pad.y * 2, dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const c = this._canvas;
-      L.DomUtil.setPosition(c, map.containerPointToLayerPoint([-pad.x, -pad.y]));
-      if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.width = W + "px"; c.style.height = H + "px"; }
+      for (const c of [this._canvas, this._rot]) {
+        L.DomUtil.setPosition(c, map.containerPointToLayerPoint([-pad.x, -pad.y]));
+        if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.width = W + "px"; c.style.height = H + "px"; }
+      }
       this._dpr = dpr; this._W = W; this._H = H; this._center = map.getCenter(); this._zoom = map.getZoom();
       this._cargar();
       this._redraw();
@@ -164,7 +171,7 @@ export function crearCapaMarco(L, entidadesVisibles) {
         }
       };
       const capa = (lista, filtro, cerrar) => { ctx.beginPath(); for (const f of lista) if (ve(f.bb) && (!filtro || filtro(f))) trazar(f.partes, cerrar); };
-      const det = (nombre) => !modo.base ? [] : [...this._ent.entries()].filter(([kk]) => kk.endsWith(`|${nombre}`)).map(([, v]) => v);
+      const det = (nombre) => this._detalle(nombre);
 
       // 1) Localidades amanzanadas
       if (modo.base && this._loc && z >= 8) {
@@ -233,40 +240,57 @@ export function crearCapaMarco(L, entidadesVisibles) {
           ctx.lineWidth = pasada === "borde" ? ancho * er + 1.4 : Math.max(c === 5 ? 0.9 : 0.8, ancho * er);
           ctx.stroke(); ctx.setLineDash([]);
         }
+      this._viasVis = vias;
+      this._rotular();
+    },
+    _detalle(nombre) { return !this._modo.base ? [] : [...this._ent.entries()].filter(([kk]) => kk.endsWith(`|${nombre}`)).map(([, v]) => v); },
+    /* Casetas, nombres y números de carretera, alrededor de los puntos y controles */
+    _rotular() {
+      const map = this._map;
+      if (!map || !this._pad || map.getZoom() !== this._zoom) return;
+      const ctx = this._rot.getContext("2d"), z = this._zoom, k = Math.pow(2, z), modo = this._modo, vias = this._viasVis || [];
+      const { x: px, y: py } = this._pad, o = map.getPixelBounds().min, ox = o.x, oy = o.y, W = this._W - px, H = this._H - py;
+      ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
+      ctx.clearRect(0, 0, this._W, this._H);
+      ctx.translate(px, py); // desde aquí, coordenadas del contenedor
+      const vb = [(ox - px) / k, (oy - py) / k, (ox + W) / k, (oy + H) / k];
+      const ve = (bb) => bb[2] >= vb[0] && bb[0] <= vb[2] && bb[3] >= vb[1] && bb[1] <= vb[3];
+      const fuera = (x, y) => x < -px || y < -py || x > W || y > H;
+      const lugares = colocador(map, capaPuntos());
       // 5c) Casetas de cobro
-      const puestos = [];
+      const cas = [];
       if (modo.casetas && this._cas && z >= ZOOM_CASETAS) {
         const r = z >= 11 ? 8 : z >= 9 ? 6 : 4;
         ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `800 ${Math.round(r * 1.5)}px Montserrat, system-ui, sans-serif`;
         for (const c of this._cas) {
           const [mx, my] = merc(c.lng, c.lat), x = mx * k - ox, y = my * k - oy;
-          if (x < 0 || y < 0 || x > this._W || y > this._H) continue;
-          if (puestos.some((q) => Math.abs((q[0] + q[2]) / 2 - x) < 1.7 * r && Math.abs((q[1] + q[3]) / 2 - y) < 1.7 * r)) continue; // mismo cruce
+          if (fuera(x, y)) continue;
+          if (cas.some((q) => Math.abs(q[0] - x) < 1.7 * r && Math.abs(q[1] - y) < 1.7 * r)) continue; // mismo cruce
           ctx.fillStyle = "#ffffff"; ctx.fillRect(x - r, y - r, r * 2, r * 2);
           ctx.strokeStyle = "#7c2d12"; ctx.lineWidth = 1.6; ctx.strokeRect(x - r, y - r, r * 2, r * 2);
           if (r > 4) { ctx.fillStyle = "#7c2d12"; ctx.fillText("$", x, y + 0.5); }
-          puestos.push([x - r - 1, y - r - 1, x + r + 1, y + r + 1]);
+          cas.push([x, y]); lugares.ocupar([x - r - 1, y - r - 1, x + r + 1, y + r + 1]);
         }
       }
       // 6) Nombres (sin encimarse): vialidades principales a z ≥ 15, localidades a z 8–14
-      const libre = (r) => !puestos.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
-      const rotulo = (txt, x, y, px, peso, color) => {
+      const rotulo = (txt, sitios, px, peso, color, lejos) => {
         ctx.font = `${peso} ${px}px Montserrat, system-ui, sans-serif`;
-        const w = ctx.measureText(txt).width;
-        const r = [x - w / 2 - 3, y - px, x + w / 2 + 3, y + px];
-        if (r[2] < 0 || r[0] > this._W || r[3] < 0 || r[1] > this._H || !libre(r)) return;
-        puestos.push(r);
+        const w = ctx.measureText(txt).width + 6;
+        let p = null;
+        for (const [x, y] of sitios) if (!fuera(x, y) && (p = lugares.lugar(x, y, w, px * 1.6, lejos))) break;
+        if (!p) return;
+        const [x, y] = p;
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,0.92)"; ctx.lineJoin = "round"; ctx.strokeText(txt, x, y);
         ctx.fillStyle = color; ctx.fillText(txt, x, y);
       };
       if (z >= 15) {
         const vistos = new Set();
-        for (const c of det("calles"))
+        for (const c of this._detalle("calles"))
           for (const f of c) {
             if (!f.nombre || !ve(f.bb) || vistos.has(f.nombre)) continue;
-            const p = f.partes[0], m = Math.floor(p.length / 4) * 2;
-            rotulo(f.nombre, p[m] * k - ox, p[m + 1] * k - oy, 11, 600, "#6b5b45");
+            const p = f.partes[0], m = p.length / 2 - 1;
+            rotulo(f.nombre, [0.5, 0.3, 0.7, 0.15, 0.85].map((t) => { const i = Math.round(m * t) * 2; return [p[i] * k - ox, p[i + 1] * k - oy]; }), 11, 600, "#6b5b45", 0);
             vistos.add(f.nombre);
           }
       }
@@ -276,7 +300,7 @@ export function crearCapaMarco(L, entidadesVisibles) {
         for (const l of cand) {
           const [x, y] = merc(l.lng, l.lat);
           const grande = l.area >= 20;
-          rotulo(l.nombre, x * k - ox, y * k - oy, grande ? 13 : 11, grande ? 700 : 600, grande ? "#3f3530" : "#5d5048");
+          rotulo(l.nombre, [[x * k - ox, y * k - oy]], grande ? 13 : 11, grande ? 700 : 600, grande ? "#3f3530" : "#5d5048", grande ? 40 : 16);
         }
       }
       // 7) Número de carretera (z ≥ 8; antes, los nombres de ciudades los dibuja otra capa), separados entre sí
@@ -287,13 +311,13 @@ export function crearCapaMarco(L, entidadesVisibles) {
             if (f.clase !== cl || !f.num) continue;
             const p = f.partes[0], m = Math.floor(p.length / 4) * 2;
             const x = p[m] * k - ox, y = p[m + 1] * k - oy;
-            if (x < 0 || y < 0 || x > this._W || y > this._H) continue;
+            if (fuera(x, y)) continue;
             const previos = puestosNum.get(f.num) || [];
             if (previos.some(([a, b]) => Math.hypot(a - x, b - y) < 260)) continue;
             ctx.font = "700 10px Montserrat, system-ui, sans-serif";
             const w = ctx.measureText(f.num).width / 2 + 4, r = [x - w - 2, y - 9, x + w + 2, y + 9];
-            if (!libre(r)) continue;
-            puestos.push(r); puestosNum.set(f.num, [...previos, [x, y]]);
+            if (!lugares.libre(r)) continue;
+            lugares.ocupar(r); puestosNum.set(f.num, [...previos, [x, y]]);
             ctx.fillStyle = "#ffffff"; ctx.fillRect(x - w, y - 7, w * 2, 14);
             ctx.strokeStyle = VIAS_RNC[cl][2]; ctx.lineWidth = 1.2; ctx.strokeRect(x - w, y - 7, w * 2, 14);
             ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#3f3530"; ctx.fillText(f.num, x, y + 0.5);

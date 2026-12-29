@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Hospital, LocateFixed, Filter, RotateCcw, X, Crosshair, Database, Search, AlertTriangle, Loader2, Navigation, MousePointerClick, MapPinOff, ChevronDown, ChevronRight, Route, Map as MapIcon, Target, FileText, ShieldCheck, Download, UploadCloud, Home, List as ListIcon, Eye, Presentation } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { LocateFixed, Filter, RotateCcw, X, Crosshair, Database, Search, AlertTriangle, Loader2, Navigation, MousePointerClick, MapPinOff, ChevronDown, ChevronRight, Route, Map as MapIcon, Target, FileText, ShieldCheck, Download, UploadCloud, Home, List as ListIcon, Eye, Presentation } from "lucide-react";
 import { ExportarMapa } from "./exportar/ExportarMapa";
+import { Cabecera, PieInstituciones } from "./componentes/Cabecera";
 import { CatalogoPanel } from "./componentes/CatalogoPanel";
 import { FichaUnidad } from "./componentes/FichaUnidad";
 import { Resumen } from "./componentes/Resumen";
@@ -234,6 +235,8 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
     setPickMode(false);
     verMapa();
   };
+  // quita la unidad más cercana, tu ubicación y las distancias; filtros, zona y encuadre se quedan como están
+  const quitarUbicacion = () => { mapInst.current?.closePopup(); setUserPos(null); setPickMode(false); setCpMsg(""); setGeo({ status: "idle", msg: "" }); };
   const ubicacionNoDisponible = (msg) => {
     setGeo({ status: "error", msg });
     setPickMode(true); // alternativa inmediata: marcar en el mapa
@@ -391,6 +394,14 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
   const paraLugar = useMemo(() => (setE.size || setM.size ? data.filter((d) => pasaSalvo(d, "lugar")) : filtrados), [filtrados]); // eslint-disable-line
   const optEntN = useMemo(() => conN(optEntidades, paraLugar, (d) => d.ENTIDAD), [optEntidades, paraLugar]);
   const optMunN = useMemo(() => conN(optMunicipios, paraLugar, munKey), [optMunicipios, paraLugar]);
+  // el mapa termina donde acaba la pantalla (o la barra inferior), mida lo que mida lo que tiene encima
+  const cajaMapa = useRef(null);
+  const [sobreMapa, setSobreMapa] = useState(200);
+  useLayoutEffect(() => {
+    if (vistaMain !== "mapa" || ampliado || !cajaMapa.current) return;
+    const y = Math.round(cajaMapa.current.getBoundingClientRect().top + window.scrollY);
+    if (Math.abs(y - sobreMapa) > 1) setSobreMapa(y);
+  });
   const optInstN = useMemo(() => conN(optInstituciones, sinInst, (d) => d["NOMBRE DE LA INSTITUCION"]), [optInstituciones, sinInst]);
   const ambito = selMun.length
     ? `en ${resumenSel(selMun.map((k) => titleCase(k.split("||")[1])), "municipios")}${selEnt.length === 1 ? `, ${nomEnt(selEnt[0])}` : ""}`
@@ -421,10 +432,10 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             <button
               onClick={buscarCercana}
               disabled={geo.status === "loading"}
-              className="flex w-full min-w-0 items-center justify-center gap-2.5 rounded-xl bg-dorado px-3 py-3.5 text-center text-sm font-bold leading-tight lg:whitespace-nowrap text-tinta transition hover:brightness-105 active:scale-[0.98] disabled:opacity-70"
+              className="flex w-full min-w-0 items-center justify-center gap-2.5 rounded-xl bg-dorado px-3 py-3.5 text-center text-sm font-bold leading-tight text-tinta transition hover:brightness-105 active:scale-[0.98] disabled:opacity-70"
             >
               {geo.status === "loading" ? <Loader2 className="h-5 w-5 animate-spin" style={{ width: 20, height: 20 }} /> : <LocateFixed className="h-5 w-5" style={{ width: 20, height: 20 }} />}
-              {geo.status === "loading" ? "Obteniendo ubicación…" : "Encontrar CLUES más cercana"}
+              {geo.status === "loading" ? "Obteniendo ubicación…" : "Encontrar la más cercana"}
             </button>
             <button
               onClick={activarSeleccion}
@@ -452,6 +463,11 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
               />
               <button type="submit" className="rounded-lg border border-guinda/30 px-3 py-2 text-sm font-semibold text-guinda hover:bg-guinda/5">Ubicar</button>
             </form>
+            {userPos && (
+              <button onClick={quitarUbicacion} className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-guinda hover:bg-guinda/5">
+                <X style={{ width: 15, height: 15 }} /> Quitar mi ubicación
+              </button>
+            )}
             {cpMsg && <p className="mt-1.5 text-[11px] text-neutral-600">{cpMsg}</p>}
             {geo.status === "error" && (
               <div className="mt-3 rounded-xl border border-guinda/30 bg-guinda/[0.06] p-3 text-xs text-neutral-700">
@@ -472,21 +488,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
       <style>{EMBEDDED_CSS}</style>
 
       {/* ===== HEADER ===== */}
-      <header className="bg-guindaDark text-white">
-        <div className="mx-auto flex max-w-[1500px] items-center gap-3 px-4 py-2.5 sm:px-5 sm:py-3.5">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-dorado/70 text-dorado sm:h-10 sm:w-10">
-            <Hospital className="h-5 w-5" style={{ width: 20, height: 20 }} strokeWidth={1.6} />
-          </span>
-          <div className="min-w-0 leading-tight">
-            <p className="text-[15px] font-bold tracking-tight sm:text-lg"><span className="min-[400px]:hidden">Directorio CLUES</span><span className="hidden min-[400px]:inline">Directorio de Establecimientos de Salud</span></p>
-            <p className="mt-0.5 hidden text-xs text-white/75 min-[400px]:block">Catálogo CLUES: primer, segundo y tercer nivel de atención</p>
-          </div>
-          <button onClick={() => setPanelCatalogo(true)} className="ml-auto hidden items-center gap-2 rounded-lg border border-white/25 px-3 py-1.5 text-xs text-white/85 hover:bg-white/10 sm:flex">
-            <Database className="h-3.5 w-3.5 text-dorado" style={{ width: 14, height: 14 }} /> Corte {catalogo.corte}, {fmtN(data.length)} unidades. <b className="font-semibold text-white">Actualizar</b>
-          </button>
-        </div>
-        <div className="h-1 bg-dorado" />
-      </header>
+      <Cabecera catalogo={catalogo} total={data.length} selInst={selInst} setSelInst={setSelInst} instituciones={optInstN} onActualizar={() => setPanelCatalogo(true)} />
 
       <div className="mx-auto grid max-w-[1500px] grid-cols-[minmax(0,1fr)] gap-4 px-3 py-4 sm:gap-5 sm:px-4 sm:py-5 lg:grid-cols-[300px_minmax(0,1fr)] lg:px-5">
         {/* ===== SIDEBAR / FILTROS ===== */}
@@ -583,11 +585,11 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
           </div>
 
           <div className="hidden lg:block">{tarjetaUbicacion}</div>
-          <div className="sticky bottom-24 z-10 grid grid-cols-2 gap-2 lg:hidden">
-            <button onClick={() => irA("lista")} className="flex items-center justify-center gap-1.5 rounded-xl border border-guinda/30 bg-white px-3 py-3 text-sm font-bold text-guinda shadow-lg">
+          <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+56px)] z-10 -mx-3 grid grid-cols-2 gap-2 border-t border-neutral-200 bg-fondo px-3 py-2.5 sm:-mx-4 sm:px-4 lg:hidden">
+            <button onClick={() => irA("lista")} className="flex items-center justify-center gap-1.5 rounded-xl border border-guinda/30 bg-white px-3 py-3 text-sm font-bold text-guinda">
               <ListIcon style={{ width: 17, height: 17 }} /> Ver lista
             </button>
-            <button onClick={() => irA("mapa")} className="flex items-center justify-center gap-1.5 rounded-xl px-3 py-3 text-sm font-bold text-white shadow-lg" style={{ background: C.guinda }}>
+            <button onClick={() => irA("mapa")} className="flex items-center justify-center gap-1.5 rounded-xl px-3 py-3 text-sm font-bold text-white" style={{ background: C.guinda }}>
               <MapIcon style={{ width: 17, height: 17 }} /> Ver en el mapa
             </button>
           </div>
@@ -597,7 +599,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
         <main className={`${vista === "filtros" ? "hidden lg:block" : ""} min-w-0 lg:space-y-4`}>
           {/* --- Pestañas (computadora) --- */}
           <div className="hidden gap-1 rounded-xl bg-white p-1 border border-neutral-200 lg:flex" role="tablist" aria-label="Secciones" onKeyDown={moverPestana}>
-            {[["resumen", "Resumen", Home, ""], ["mapa", "Mapa", MapIcon, zona ? `${fmtN(enZona.length)} en la zona` : ""], ["lista", "Lista", ListIcon, fmtN(lista.length)], ["exportar", "Mapear", Presentation, ""]].map(([k, t, Ic, extra]) => (
+            {[["resumen", "Resumen", Home, ""], ["mapa", "Mapa", MapIcon, zona ? <>{fmtN(enZona.length)}<span className="hidden xl:inline"> en la zona</span></> : ""], ["lista", "Lista", ListIcon, fmtN(lista.length)], ["exportar", "Mapear", Presentation, ""]].map(([k, t, Ic, extra]) => (
               <button key={k} role="tab" data-k={k} tabIndex={vistaMain === k ? 0 : -1} aria-selected={vistaMain === k} onClick={() => irA(k)} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold transition-colors" style={vistaMain === k ? { background: C.guinda, color: "#fff" } : { color: C.guinda }}>
                 <Ic style={{ width: 17, height: 17 }} /> {t}
                 {extra && <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={vistaMain === k ? { background: "rgba(255,255,255,0.2)" } : { background: "#f4ebe7" }}>{extra}</span>}
@@ -606,7 +608,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
           </div>
 
           {/* --- De lo general a lo específico: dónde estás y qué está filtrado, en todas las vistas --- */}
-          {hayFiltros && (
+          {(hayFiltros || userPos) && (
             <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-[13px] sm:px-4 lg:mb-0">
               <nav aria-label="Lugar elegido" className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
                 {[
@@ -626,11 +628,17 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                   <button type="button" onClick={c.quitar} aria-label={`Quitar filtro ${c.t}`} className="grid h-5 w-5 shrink-0 place-items-center rounded-full hover:bg-guinda/15"><X style={{ width: 12, height: 12 }} /></button>
                 </span>
               ))}
-              <span className="ml-auto flex items-center gap-3 text-xs">
+              {userPos && (
+                <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-dorado/20 py-0.5 pl-2 pr-1 text-xs font-semibold text-guindaDark">
+                  <LocateFixed className="shrink-0" style={{ width: 13, height: 13 }} /> Cerca de mí
+                  <button type="button" onClick={quitarUbicacion} aria-label="Quitar mi ubicación y la unidad más cercana" title="Quitar mi ubicación y la unidad más cercana" className="grid h-5 w-5 shrink-0 place-items-center rounded-full hover:bg-guinda/15"><X style={{ width: 12, height: 12 }} /></button>
+                </span>
+              )}
+              {hayFiltros && <span className="ml-auto flex items-center gap-3 text-xs">
                 {vista !== "resumen" && <span className="tabular-nums text-neutral-600">{fmtN(filtrados.length)} unidades</span>}
                 <button type="button" onClick={() => irA("filtros")} className="font-semibold text-guinda hover:underline lg:hidden">Cambiar</button>
                 <button type="button" onClick={limpiar} className="font-semibold text-guinda hover:underline">Quitar filtros</button>
-              </span>
+              </span>}
             </div>
           )}
 
@@ -648,11 +656,11 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             <section ref={cercanaRef} className="clues-fadein scroll-mt-3 overflow-hidden rounded-2xl border-2 border-dorado bg-white shadow-[0_10px_30px_-10px_rgba(188,149,92,0.6)]">
               <div className="flex items-center gap-2 bg-dorado px-5 py-2.5 text-sm font-bold text-tinta">
                 <Navigation style={{ width: 16, height: 16 }} /> CLUES más cercana {hayFiltros ? "(según tus filtros)" : "a tu ubicación"}
-                <span className="ml-auto hidden text-xs font-medium text-white/85 sm:inline">
+                <span className="ml-auto hidden text-xs font-medium text-tinta/80 sm:inline">
                   {({ gps: "Ubicación del dispositivo", centro: "Centro del mapa", cp: `Código postal ${cp}`, mapa: "Ubicación marcada en el mapa" })[userPos.fuente]} · {userPos.lat.toFixed(4)}, {userPos.lng.toFixed(4)}
                 </span>
-                <button onClick={() => { setUserPos(null); setGeo({ status: "idle", msg: "" }); }} className="ml-auto rounded p-0.5 hover:bg-white/20 sm:ml-0" aria-label="Cerrar">
-                  <X className="h-4 w-4" />
+                <button onClick={quitarUbicacion} className="ml-auto flex shrink-0 items-center gap-1 rounded-lg border border-tinta/30 px-2 py-1 text-xs hover:bg-white/25 sm:ml-2">
+                  <X style={{ width: 13, height: 13 }} /> Quitar
                 </button>
               </div>
               <div className="grid gap-4 p-4 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-5 sm:p-5">
@@ -724,37 +732,11 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
               <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border-2 border-white bg-sky-600 ring-1 ring-sky-600" /> Tu ubicación</span>
               
             </div>
-            <div className={ampliado ? "relative min-h-0 flex-1" : "relative min-h-[360px]"} style={ampliado ? undefined : { height: esMovilAhora ? "calc(100dvh - 252px)" : "calc(100vh - 210px)" }}>
+            <div ref={cajaMapa} className={ampliado ? "relative min-h-0 flex-1" : "relative min-h-[360px]"} style={ampliado ? undefined : { height: `calc(100dvh - ${sobreMapa + (esMovilAhora ? 66 : 20)}px)` }}>
               {ampliado && (
-                <button onClick={alternarPantallaCompleta} className="absolute bottom-8 left-3 z-[650] hidden items-center gap-1 rounded-full bg-guinda px-3 py-1.5 text-xs font-bold text-white shadow-lg sm:flex">
+                <button onClick={alternarPantallaCompleta} className="absolute left-16 top-3 z-[650] hidden items-center gap-1 rounded-full bg-guinda px-3 py-1.5 text-xs font-bold text-white shadow-lg sm:flex">
                   <X style={{ width: 14, height: 14 }} /> Salir de pantalla completa
                 </button>
-              )}
-              {L && !pickMode && !popupAbierto && filtrados.length > 0 && (
-                <div className="pointer-events-none absolute inset-x-0 z-[655] flex flex-col items-center gap-1 px-3" style={{ bottom: nearest ? 104 : 30 }}>
-                  {!zona || (zonaVieja && enVista > LIMITE_ZONA) ? (
-                    <>
-                      {!zona && enVista > LIMITE_ZONA && (
-                        <span className="rounded-full bg-white/95 px-2.5 py-1 text-center text-[11px] font-medium text-neutral-700 shadow-sm">Acércate a tu zona para ver el detalle</span>
-                      )}
-                      <button
-                        onClick={verZona}
-                        disabled={!enVista}
-                        className="pointer-events-auto flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold text-white shadow-[0_8px_22px_-6px_rgba(107,28,53,0.7)] transition disabled:opacity-60"
-                        style={{ background: C.guinda }}
-                      >
-                        <Eye style={{ width: 17, height: 17 }} />
-                        {zona ? "Cargar esta vista" : "Ver CLUES aquí"}
-                        <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs tabular-nums">{fmtN(enVista)}</span>
-                      </button>
-                    </>
-                  ) : (
-                    <span className="pointer-events-auto flex items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-guinda shadow-md ring-1 ring-black/5">
-                      <Eye style={{ width: 14, height: 14 }} /> {fmtN(enZona.length)} CLUES en esta vista
-                      <button onClick={ocultarZona} className="rounded-full p-0.5 text-neutral-400 hover:text-guinda" aria-label="Ocultar CLUES del mapa"><X style={{ width: 14, height: 14 }} /></button>
-                    </span>
-                  )}
-                </div>
               )}
               {L && !popupAbierto && (
                 <div className="absolute right-3 z-[650]" style={{ top: 58 }}>
@@ -806,43 +788,76 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                   )}
                 </div>
               )}
-              {nearest && !pickMode && !popupAbierto && (
-                <div className="absolute inset-x-3 bottom-7 z-[640] mx-auto flex max-w-lg items-center gap-3 rounded-2xl bg-white/97 p-3 shadow-2xl ring-1 ring-black/5" style={{ background: "rgba(255,255,255,0.97)" }}>
-                  <InstBadge nombre={nearest.u["NOMBRE DE LA INSTITUCION"]} size={44} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[10.5px] font-bold uppercase tracking-wide text-doradoOscuro">Más cercana · {fmtKm(nearest.km)}</p>
-                    <p className="truncate text-sm font-bold text-neutral-900">{titleCase(nearest.u["NOMBRE DE LA UNIDAD"])}</p>
-                  </div>
-                  <button onClick={() => abrirFicha(nearest.u)} className="shrink-0 rounded-lg border border-guinda/30 px-2.5 py-2 text-xs font-bold text-guinda">Ficha</button>
-                  <a href={urlComoLlegar(nearest.u, userPos)} target="_blank" rel="noopener noreferrer" className="shrink-0 rounded-lg px-2.5 py-2 text-xs font-bold text-tinta" style={{ background: C.dorado }}>Cómo llegar</a>
-                </div>
-              )}
-              {ampliado && fichaEl}
-              {tilesOk === false && motivoSinCalles !== "manual" && avisoCalles && !pickMode && !nearest && !popupAbierto && (
-                <div className="pointer-events-none absolute inset-x-0 z-[600] flex justify-center px-3" style={{ bottom: zona || !filtrados.length ? 76 : 116 }}>
+              {/* Avisos y botones de la parte baja: una sola pila, para que nunca se encimen entre sí ni con la escala o los créditos */}
+              <div className="pointer-events-none absolute inset-x-0 bottom-[76px] z-[650] flex flex-col items-center gap-2 px-3 sm:bottom-10">
+                {tilesOk === false && motivoSinCalles !== "manual" && avisoCalles && !pickMode && !nearest && !popupAbierto && (
                   <div className="pointer-events-auto flex max-w-md items-start gap-2 rounded-xl bg-white/95 px-3 py-2 text-[11.5px] leading-snug text-neutral-700 shadow-lg ring-1 ring-black/5">
-                    <MapIcon className="mt-0.5 shrink-0 text-guinda" style={{ width: 16, height: 16 }} />
-                    <span>
-                      <b className="text-guinda">
-                        {motivoSinCalles === "csp" ? "El visor de Claude bloquea las imágenes del mapa de calles." : motivoSinCalles === "offline" ? "Sin conexión a internet: no se pudo cargar el mapa de calles." : "No se pudo cargar el mapa de calles."}
-                      </b>{" "}
-                      Se muestra el mapa base del INEGI (Marco Geoestadístico 2025): al acercarte aparecen localidades, manzanas y calles. Para navegar usa <b>“Cómo llegar”</b> en cada unidad o el botón
-                      <span className="mx-1 inline-block rounded border border-neutral-300 px-1 font-bold text-guinda">Google Maps</span>del mapa.
-                      {motivoSinCalles === "csp" && " Abierto como archivo HTML en Chrome o Safari sí muestra calles y satélite."}
-                    </span>
-                    <button onClick={() => setAvisoCalles(false)} className="shrink-0 rounded p-0.5 text-neutral-400 hover:text-guinda" aria-label="Ocultar aviso"><X style={{ width: 14, height: 14 }} /></button>
+                      <MapIcon className="mt-0.5 shrink-0 text-guinda" style={{ width: 16, height: 16 }} />
+                      <span>
+                        <b className="text-guinda">
+                          {motivoSinCalles === "csp" ? "El visor de Claude bloquea las imágenes del mapa de calles." : motivoSinCalles === "offline" ? "Sin conexión a internet: no se pudo cargar el mapa de calles." : "No se pudo cargar el mapa de calles."}
+                        </b>{" "}
+                        Se muestra el mapa base del INEGI; al acercarte aparecen localidades y calles.
+                        {motivoSinCalles === "csp" && " Abierto como archivo HTML en Chrome o Safari sí muestra calles y satélite."}
+                      </span>
+                      <button onClick={() => setAvisoCalles(false)} className="shrink-0 rounded p-0.5 text-neutral-400 hover:text-guinda" aria-label="Ocultar aviso"><X style={{ width: 14, height: 14 }} /></button>
                   </div>
-                </div>
-              )}
-              {pickMode && (
-                <div className="pointer-events-none absolute inset-x-0 bottom-8 z-[600] flex justify-center px-3">
-                  <p className="pointer-events-auto flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-lg sm:text-sm" style={{ background: C.guinda }}>
-                    <Crosshair style={{ width: 16, height: 16 }} /> <span>Toca el mapa donde estás</span>
-                    <button onClick={usarCentroMapa} className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] hover:bg-white/30 sm:text-xs"><Target className="mr-1 inline" style={{ width: 12, height: 12 }} />Usar centro</button>
-                    <button onClick={() => setPickMode(false)} className="rounded-full p-0.5 hover:bg-white/20" aria-label="Cancelar"><X style={{ width: 16, height: 16 }} /></button>
-                  </p>
-                </div>
-              )}
+                )}
+                {!ampliado && !nearest && !pickMode && !popupAbierto && (
+                  <button onClick={buscarCercana} className="pointer-events-auto flex items-center gap-2 rounded-full bg-dorado py-2.5 pl-3 pr-3.5 text-[13px] font-bold text-tinta shadow-md ring-2 ring-white lg:hidden">
+                    {geo.status === "loading" ? <Loader2 className="animate-spin" style={{ width: 18, height: 18 }} /> : <LocateFixed style={{ width: 18, height: 18 }} />} Cerca de mí
+                  </button>
+                )}
+                {L && !pickMode && !popupAbierto && filtrados.length > 0 && (
+                  <div className="flex flex-col items-center gap-1">
+                    {!zona || (zonaVieja && enVista > LIMITE_ZONA) ? (
+                      <>
+                        {!zona && enVista > LIMITE_ZONA && (
+                          <span className="rounded-full bg-white/95 px-2.5 py-1 text-center text-[11px] font-medium text-neutral-700 shadow-sm">Acércate a tu zona para ver el detalle</span>
+                        )}
+                        <button
+                          onClick={verZona}
+                          disabled={!enVista}
+                          className="pointer-events-auto flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold text-white shadow-[0_8px_22px_-6px_rgba(107,28,53,0.7)] transition disabled:opacity-60"
+                          style={{ background: C.guinda }}
+                        >
+                          <Eye style={{ width: 17, height: 17 }} />
+                          {zona ? "Cargar esta vista" : "Ver CLUES aquí"}
+                          <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs tabular-nums">{fmtN(enVista)}</span>
+                        </button>
+                      </>
+                    ) : (
+                      <span className="pointer-events-auto flex items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-guinda shadow-md ring-1 ring-black/5">
+                        <Eye style={{ width: 14, height: 14 }} /> {fmtN(enZona.length)} CLUES en esta vista
+                        <button onClick={ocultarZona} className="rounded-full p-0.5 text-neutral-400 hover:text-guinda" aria-label="Ocultar CLUES del mapa"><X style={{ width: 14, height: 14 }} /></button>
+                      </span>
+                    )}
+                  </div>
+                )}
+                {nearest && !pickMode && !popupAbierto && (
+                  <div className="pointer-events-auto flex w-full max-w-lg flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl p-3 shadow-2xl sm:flex-nowrap ring-1 ring-black/5" style={{ background: "rgba(255,255,255,0.97)" }}>
+                    <InstBadge nombre={nearest.u["NOMBRE DE LA INSTITUCION"]} size={44} />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-doradoOscuro">La más cercana, a {fmtKm(nearest.km)}</p>
+                      <p className="text-sm font-bold leading-snug text-neutral-900 sm:truncate">{titleCase(nearest.u["NOMBRE DE LA UNIDAD"])}</p>
+                    </div>
+                    <span className="order-1 h-0 w-full sm:hidden" />
+                    <button onClick={() => abrirFicha(nearest.u)} className="order-1 flex-1 shrink-0 rounded-lg border border-guinda/30 px-2.5 py-2 text-xs sm:order-none sm:flex-none font-bold text-guinda">Ficha</button>
+                    <a href={urlComoLlegar(nearest.u, userPos)} target="_blank" rel="noopener noreferrer" className="order-1 flex-1 shrink-0 rounded-lg px-2.5 py-2 text-center text-xs font-bold text-tinta sm:order-none sm:flex-none" style={{ background: C.dorado }}>Cómo llegar</a>
+                    <button onClick={quitarUbicacion} aria-label="Quitar mi ubicación y la unidad más cercana" title="Quitar" className="-ml-1 -mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-guinda"><X style={{ width: 17, height: 17 }} /></button>
+                  </div>
+                )}
+                {pickMode && (
+                  <div className="flex justify-center">
+                    <p className="pointer-events-auto flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-lg sm:text-sm" style={{ background: C.guinda }}>
+                      <Crosshair style={{ width: 16, height: 16 }} /> <span>Toca el mapa donde estás</span>
+                      <button onClick={usarCentroMapa} className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] hover:bg-white/30 sm:text-xs"><Target className="mr-1 inline" style={{ width: 12, height: 12 }} />Usar centro</button>
+                      <button onClick={() => setPickMode(false)} className="rounded-full p-0.5 hover:bg-white/20" aria-label="Cancelar"><X style={{ width: 16, height: 16 }} /></button>
+                    </p>
+                  </div>
+                )}
+              </div>
+              {ampliado && fichaEl}
               {L ? (
                 <MapaClues
                   L={L}
@@ -892,7 +907,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
 
           {/* --- Resultados --- */}
           <section ref={listaRef} className={vistaMain === "lista" ? "" : "hidden"}>
-            <div className="mb-3 flex items-center gap-2">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
               <h2 className="hidden text-[15px] font-bold text-neutral-900 sm:block">Establecimientos</h2>
               <span className="hidden flex-1 sm:block" />
               <label className="flex items-center gap-2 text-[13px] text-neutral-700"><span className="sr-only sm:not-sr-only">Ordenar por</span>
@@ -901,8 +916,10 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                   {recursos && [["camas", "Más camas"], ["cons", "Más consultorios"], ["med", "Más médicos"], ["enf", "Más enfermería"], ["quir", "Más quirófanos"]].map(([k, t]) => <option key={k} value={k}>{t}</option>)}
                 </select>
               </label>
-              <span className="flex-1 sm:hidden" />
-              <span className="text-right text-xs text-neutral-600">
+              <button onClick={() => { irA("mapa"); buscarCercana(); }} className="ml-auto flex items-center gap-1.5 rounded-lg border border-guinda/30 bg-white px-3 py-2 text-[13px] font-semibold text-guinda sm:ml-0 lg:hidden">
+                <LocateFixed style={{ width: 16, height: 16 }} /> Cerca de mí
+              </button>
+              <span className="w-full text-xs text-neutral-600 sm:w-auto sm:text-right">
                 {fmtN(Math.min(visibles, lista.length))} de {fmtN(lista.length)}{zona ? " en la zona del mapa" : ""}
                 {zona && <button onClick={ocultarZona} className="ml-2 font-semibold text-guinda underline">ver todas</button>}
               </span>
@@ -933,6 +950,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             <ExportarMapa data={data} filtrados={filtrados} selEnt={selEnt} selMun={selMun} selInst={selInst} corte={catalogo.corte} recursos={recursos} filtrosTexto={filtrosTexto} activa={vistaMain === "exportar"} />
           </section>
 
+          {vistaMain !== "mapa" && <PieInstituciones selInst={selInst} setSelInst={setSelInst} instituciones={optInstN} />}
           <footer className={`${vistaMain === "mapa" ? "hidden" : ""} pb-4 pt-2 text-[11px] leading-relaxed text-neutral-500`}>
             Fuentes: Secretaría de Salud (DGIS), catálogo CLUES, <span className="font-medium">{catalogo.archivo}</span>, y Recursos en Salud, cierre 2025. Incluye las {fmtN(data.length)} unidades con estatus “En operación” y nivel de atención primero, segundo o tercero.
             Distancias calculadas con la fórmula de Haversine (línea recta, radio terrestre 6,371 km).
@@ -955,18 +973,6 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
       {/* --- Navegación inferior (celular) --- */}
       {!ampliado && !detalle && !panelCatalogo && (
         <>
-          {/* «Cerca de mí»: botón flotante (fuera de la barra, para que las pestañas queden parejas) */}
-          {(vista === "mapa" || vista === "lista") && (
-            <button
-              onClick={() => { irA("mapa"); buscarCercana(); }}
-              aria-label="Encontrar la CLUES más cercana"
-              className="fixed right-3 z-[1500] flex items-center gap-2 rounded-full py-3 pl-3.5 pr-4 text-sm font-bold text-tinta shadow-[0_4px_12px_-4px_rgba(60,20,35,0.5)] ring-2 ring-white active:scale-95 lg:hidden"
-              style={{ background: C.dorado, bottom: "calc(env(safe-area-inset-bottom) + 72px)" }}
-            >
-              {geo.status === "loading" ? <Loader2 className="animate-spin" style={{ width: 20, height: 20 }} /> : <LocateFixed style={{ width: 20, height: 20 }} />}
-              <span className="hidden min-[340px]:inline">Cerca de mí</span>
-            </button>
-          )}
           <nav className="fixed inset-x-0 bottom-0 z-[1500] border-t border-neutral-200 bg-white/95 backdrop-blur lg:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }} aria-label="Navegación principal">
             <div className="mx-auto grid max-w-lg grid-cols-5 px-1">
               {[

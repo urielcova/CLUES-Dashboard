@@ -102,14 +102,14 @@ export function FichaUnidad({ u, userPos, km, esCercana, onClose, onVerMapa }) {
         </div>
 
         {/* Pestañas */}
-        <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-neutral-200 bg-white px-2 sm:px-4" role="tablist">
+        <div className="flex shrink-0 justify-between gap-0 overflow-x-auto sm:justify-start sm:gap-1 border-b border-neutral-200 bg-white px-2 sm:px-4" role="tablist">
           {tabs.map(([k, t]) => (
             <button
               key={k}
               role="tab"
               aria-selected={tab === k}
               onClick={() => setTab(k)}
-              className={`shrink-0 border-b-2 px-3 py-2.5 text-sm font-semibold transition ${tab === k ? "border-dorado text-guinda" : "border-transparent text-neutral-500 hover:text-guinda"}`}
+              className={`shrink-0 border-b-2 px-1.5 py-2.5 text-[12.5px] font-semibold transition sm:px-3 sm:text-sm ${tab === k ? "border-dorado text-guinda" : "border-transparent text-neutral-500 hover:text-guinda"}`}
             >
               {t}
             </button>

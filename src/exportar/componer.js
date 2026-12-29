@@ -253,6 +253,14 @@ function envolver(ctx, texto, ancho) {
   }
   return out;
 }
+/* Igual, pero sin dejar una palabra sola en el último renglón: reparte el texto en los mismos renglones, lo más parejo posible */
+function envolverParejo(ctx, texto, ancho) {
+  const base = envolver(ctx, texto, ancho);
+  if (base.length < 2 || String(texto).includes("\n")) return base;
+  let a = ancho * 0.4, b = ancho;
+  for (let i = 0; i < 9; i++) { const m = (a + b) / 2; if (envolver(ctx, texto, m).length > base.length) a = m; else b = m; }
+  return envolver(ctx, texto, b);
+}
 function textoHalo(ctx, t, x, y, px, color = "#1f2937", halo = "rgba(255,255,255,0.9)") {
   ctx.lineWidth = Math.max(2, px * 0.28);
   ctx.strokeStyle = halo;
@@ -320,21 +328,25 @@ export function componer(ctx, W, H, g, o, prep) {
   // Título
   let top = m;
   if (o.titulo) {
-    ctx.font = fuenteT(4.4 * u, o.pesoTitulo || 800);
+    let pxT = 4.4 * u;
+    ctx.font = fuenteT(pxT, o.pesoTitulo || 800);
+    const cabe = (xr - xl) / ctx.measureText(o.titulo).width;
+    if (cabe < 1 && !o.titulo.includes("\n")) { pxT *= Math.max(cabe * 0.995, 0.8); ctx.font = fuenteT(pxT, o.pesoTitulo || 800); }
+    const renglon = pxT * 1.18 * ESC_T;
     ctx.textBaseline = "top";
     ctx.textAlign = o.alinearTitulo === "centro" ? "center" : "left";
     ctx.fillStyle = COLOR_T;
-    const lt = envolver(ctx, o.titulo, xr - xl);
+    const lt = envolverParejo(ctx, o.titulo, xr - xl);
     const xt = o.alinearTitulo === "centro" ? (xl + xr) / 2 : xl;
-    lt.forEach((l, i) => ctx.fillText(l, xt, top + i * 5.2 * u * ESC_T));
-    top += lt.length * 5.2 * u * ESC_T + 0.6 * u;
+    lt.forEach((l, i) => ctx.fillText(l, xt, top + i * renglon));
+    top += lt.length * renglon + 0.6 * u;
   }
   if (o.subtitulo) {
     ctx.font = fuente(2.4 * u, 500);
     ctx.fillStyle = "#4b5563";
     ctx.textBaseline = "top";
     ctx.textAlign = o.alinearTitulo === "centro" ? "center" : "left";
-    const ls = envolver(ctx, o.subtitulo, xr - xl);
+    const ls = envolverParejo(ctx, o.subtitulo, xr - xl);
     ls.forEach((l, i) => ctx.fillText(l, o.alinearTitulo === "centro" ? (xl + xr) / 2 : xl, top + i * 3 * u * ESC_T));
     top += ls.length * 3 * u * ESC_T;
     ctx.textAlign = "left";
@@ -352,26 +364,46 @@ export function componer(ctx, W, H, g, o, prep) {
     mapa = { x: m, y: top, w: W - pw - 3 * m, h: bottom - top };
     panel = { x: W - pw - m, y: top, w: pw, h: bottom - top, tipo: "lateral" };
   } else {
-    const ph = Math.max(H * (W / H > 0.9 ? 0.27 : 0.3), 30 * u);
+    // el panel de abajo crece hasta que su contenido cabe con letra legible, sin pasar de la mitad del espacio
+    let ph = leyendaEnMapa ? 12 * u : Math.max(H * (W / H > 0.9 ? 0.27 : 0.3), 30 * u);
+    const tope = (bottom - top) * 0.48;
+    while (ph < tope && ajustePanel(ctx, { x: m, y: 0, w: W - 2 * m, h: ph, tipo: "inferior" }, u, g, o, prep, !leyendaEnMapa) > 1) ph += 2 * u;
     mapa = { x: m, y: top, w: W - 2 * m, h: bottom - top - ph - m };
     panel = { x: m, y: bottom - ph, w: W - 2 * m, h: ph, tipo: "inferior" };
   }
 
   const pr = dibujarMapa(ctx, mapa, u, g, o, prep, leyendaEnMapa ? o.posLeyenda : null);
   if (leyendaEnMapa) dibujarLeyendaEnMapa(ctx, mapa, u, g, o, prep);
-  if (panel) dibujarPanel(ctx, panel, u, g, o, prep, !leyendaEnMapa);
+  const completo = !panel || dibujarPanel(ctx, panel, u, g, o, prep, !leyendaEnMapa);
   if (logo) {
     if (ctx.drawImage) ctx.drawImage(g.logo.img, logo.x, logo.y, logo.w, logo.h);
     else if (ctx.imagen) ctx.imagen(g.logo.src, logo.x, logo.y, logo.w, logo.h);
   }
   ctx.restore();
-  return { mapa, pr };
+  return { mapa, pr, completo };
 }
 
 function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   const bbox = aplicarVista(prep.bbox, o.vista);
   const mg = Math.min(0.4, Math.max(0, (o.margen ?? 2) / 100)); // margen alrededor del área dentro del marco
-  const pr = proyector(bbox, { x: R.x + R.w * mg, y: R.y + R.h * mg, w: R.w * (1 - 2 * mg), h: R.h * (1 - 2 * mg) });
+  const encuadre = (x0, y0, x1, y1) => proyector(bbox, { x: x0 + (x1 - x0) * mg, y: y0 + (y1 - y0) * mg, w: (x1 - x0) * (1 - 2 * mg), h: (y1 - y0) * (1 - 2 * mg) });
+  let pr = encuadre(R.x, R.y, R.x + R.w, R.y + R.h);
+  // Área de estudio (vértices espaciados y unidades): sirve para saber qué taparía un recuadro
+  const muestra = [];
+  for (const f of prep.nacional ? g.entFC.features : prep.munsEstudio)
+    for (const pol of f.geometry.coordinates) { const a = pol[0], n = Math.max(1, Math.floor(a.length / 60)); for (let i = 0; i < a.length; i += n) muestra.push(a[i]); }
+  if (o.puntos.ver) for (const p of prep.puntos) muestra.push([p.LONGITUD, p.LATITUD]);
+  const tapa = (c, pry) => { let n = 0; for (const [lng, lat] of muestra) { const [x, y] = pry(lng, lat); if (x > c[0] && x < c[2] && y > c[1] && y < c[3]) n++; } return n; };
+  if (esquinaLeyenda) {
+    // si la leyenda taparía el área, el mapa se recorre al espacio libre a un lado, o arriba o abajo de ella
+    const c = cajaLeyenda(ctx, R, u, g, o, prep), caja = [c.x, c.y, c.x + c.w, c.y + c.h];
+    if (tapa(caja, pr)) {
+      const izq = esquinaLeyenda.endsWith("izq"), sup = esquinaLeyenda.startsWith("sup");
+      const lado = encuadre(izq ? caja[2] : R.x, R.y, izq ? R.x + R.w : caja[0], R.y + R.h);
+      const alto = encuadre(R.x, sup ? caja[3] : R.y, R.x + R.w, sup ? R.y + R.h : caja[1]);
+      pr = lado.s >= alto.s ? lado : alto;
+    }
+  }
   ctx.save();
   ctx.beginPath();
   ctx.rect(R.x, R.y, R.w, R.h);
@@ -623,49 +655,96 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   //    Cada nombre prueba su posición y varias alternativas alrededor; si ninguna está libre, se omite.
   const ocupado = [];
   const choca = (c) => ocupado.some((q) => c[0] < q[2] && c[2] > q[0] && c[1] < q[3] && c[3] > q[1]);
-  // norte, escala y leyenda van encima del mapa: ningún nombre debe quedar debajo
-  if (o.elementos.norte) { const nx = esquinaLeyenda === "sup-der" ? R.x + 4 * u : R.x + R.w - 5.5 * u; ocupado.push([nx - 3 * u, R.y, nx + 3.4 * u, R.y + 12.2 * u]); }
-  if (o.elementos.escala) ocupado.push(esquinaLeyenda === "inf-izq" ? [R.x + R.w * 0.76 - 8 * u, R.y + R.h - 7.5 * u, R.x + R.w, R.y + R.h] : [R.x, R.y + R.h - 7.5 * u, R.x + R.w * 0.24 + 7 * u, R.y + R.h]);
-  if (esquinaLeyenda) { const c = cajaLeyenda(ctx, R, u, g, o, prep); ocupado.push([c.x, c.y, c.x + c.w, c.y + c.h]); }
+  const ocupar = (c) => { ocupado.push(c); };
+  // norte, escala y leyenda van encima del mapa: ningún nombre debe quedar debajo. Norte y escala usan la esquina que menos tape
+  const cLey = esquinaLeyenda ? cajaLeyenda(ctx, R, u, g, o, prep) : null;
+  if (cLey) ocupar([cLey.x, cLey.y, cLey.x + cLey.w, cLey.y + cLey.h]);
+  const esquina = (cajas) => {
+    const libres = cajas.filter((k) => !choca(k.c));
+    const v = (libres.length ? libres : cajas).map((k) => [tapa(k.c, pr), k]);
+    return v.reduce((x, y) => (y[0] < x[0] ? y : x))[1];
+  };
+  const norte = o.elementos.norte ? esquina([cajaNorte(R, u, "der"), cajaNorte(R, u, "izq")]) : null;
+  if (norte) ocupar(norte.c);
+  const escala = o.elementos.escala ? esquina([0, 1, 0.5, 0.25, 0.75, [0, 1], [1, 1], [0.5, 1]].map((t) => cajaEscala(ctx, R, u, pr, ...[t].flat()))) : null;
+  if (escala) ocupar(escala.c);
   const dentroMapa = (c) => c[0] >= R.x && c[2] <= R.x + R.w && c[1] >= R.y && c[3] <= R.y + R.h;
   if (o.puntos.ver) {
     const rp = tamPuntos(o, prep.puntos.length) * u * 0.11 + 0.15 * u;
-    for (const p of prep.puntos) { const [x, y] = pr(p.LONGITUD, p.LATITUD), rr = prep.valorPunto ? radioPunto(p) + 0.15 * u : rp; ocupado.push([x - rr, y - rr, x + rr, y + rr]); }
+    for (const p of prep.puntos) { const [x, y] = pr(p.LONGITUD, p.LATITUD), rr = prep.valorPunto ? radioPunto(p) + 0.15 * u : rp; ocupar([x - rr, y - rr, x + rr, y + rr]); }
   }
   const rsSel = Math.max(1.7 * u, tamPuntos(o, prep.puntos.length) * u * 0.24) * (o.tamSel || 1) * (o.etiquetaSel === "numero" ? 1 : 0.8);
-  for (const p of seleccion) { if (p.LATITUD == null) continue; const [x, y] = pr(p.LONGITUD, p.LATITUD); ocupado.push([x - rsSel, y - rsSel, x + rsSel, y + rsSel]); }
-  if (prep.saludComp) { const rc = Math.max(0.7 * u, tamPuntos(o, prep.puntos.length) * u * 0.13); for (const sv of prep.saludComp) { const [x, y] = pr(sv.lng, sv.lat); ocupado.push([x - rc, y - rc, x + rc, y + rc]); } }
-  for (const [x, y, r] of casetas) ocupado.push([x - r, y - r, x + r, y + r]);
+  // los marcadores vecinos se separan lo justo para no encimarse; una guía los une con su lugar exacto
+  const marcSel = seleccion.map((p, i) => { if (p.LATITUD == null) return null; const [x, y] = pr(p.LONGITUD, p.LATITUD); return { p, i, x0: x, y0: y, x, y }; }).filter(Boolean);
+  const aire = rsSel * 2.45;
+  for (let vuelta = 0, mueve = true; mueve && vuelta < 120; vuelta++) {
+    mueve = false;
+    for (let i = 0; i < marcSel.length; i++) for (let j = i + 1; j < marcSel.length; j++) {
+      const a = marcSel[i], b = marcSel[j];
+      let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d >= aire - 0.01) continue;
+      if (d < 0.01) { dx = Math.cos(i * 2.4 + j); dy = Math.sin(i * 2.4 + j); d = 1; }
+      const k = (aire - Math.min(d, aire)) / 2 + 0.05; mueve = true;
+      a.x -= (dx / d) * k; a.y -= (dy / d) * k; b.x += (dx / d) * k; b.y += (dy / d) * k;
+    }
+    for (const a of marcSel) if (a.x0 > R.x && a.x0 < R.x + R.w && a.y0 > R.y && a.y0 < R.y + R.h) { a.x = Math.min(R.x + R.w - rsSel * 1.2, Math.max(R.x + rsSel * 1.2, a.x)); a.y = Math.min(R.y + R.h - rsSel * 1.2, Math.max(R.y + rsSel * 1.2, a.y)); }
+  }
+  for (const { x, y } of marcSel) ocupar([x - rsSel, y - rsSel, x + rsSel, y + rsSel]);
+  // guías y nombres ya puestos: ninguna guía cruza un nombre ni al revés
+  const guias = [], nombres = [];
+  const cruzaCaja = ([x0, y0, x1, y1], c) => {
+    let a = 0, b = 1;
+    for (const [p, d, lo, hi] of [[x0, x1 - x0, c[0], c[2]], [y0, y1 - y0, c[1], c[3]]]) {
+      if (Math.abs(d) < 1e-6) { if (p < lo || p > hi) return false; continue; }
+      const t0 = (lo - p) / d, t1 = (hi - p) / d;
+      a = Math.max(a, Math.min(t0, t1)); b = Math.min(b, Math.max(t0, t1));
+      if (a > b) return false;
+    }
+    return true;
+  };
+  const puntaGuia = (c, x, y) => [x, y, Math.max(c[0], Math.min(x, c[2])), Math.max(c[1], Math.min(y, c[3]))];
+  const nombrar = (n) => { ocupar(n.c); nombres.push(n.c); if (n.guia) guias.push(n.guia); };
+  /* Lugar libre más cercano para un nombre alrededor de (x, y). Si queda lejos, se une con una guía */
+  const buscarLugar = (t, x, y, px, r0, rMax) => {
+    const w = ctx.measureText(t).width, h = px * 1.3 * ESC_T;
+    for (let r = r0; r <= rMax; r += Math.max(0.7 * u, r * 0.12))
+      for (const gr of [0, 180, -90, 90, -35, 35, -145, 145, -62, 62, -118, 118]) {
+        const cx = Math.cos((gr * Math.PI) / 180), sy = Math.sin((gr * Math.PI) / 180);
+        const al = cx > 0.3 ? "left" : cx < -0.3 ? "right" : "center";
+        const lx = x + cx * r, ly = y + sy * (r + (al === "center" ? h * 0.35 : 0));
+        const x0 = al === "left" ? lx : al === "right" ? lx - w : lx - w / 2;
+        const c = [x0 - 0.35 * u, ly - h / 2, x0 + w + 0.35 * u, ly + h / 2];
+        if (!dentroMapa(c) || choca(c) || guias.some((q) => cruzaCaja(q, c))) continue;
+        const guia = r > r0 + 1.4 * u ? puntaGuia(c, x, y) : null;
+        if (guia && nombres.some((q) => cruzaCaja(guia, q))) continue;
+        return { t, lx, ly, al, c, guia };
+      }
+    return null;
+  };
+  const trazarGuia = ([x0, y0, x1, y1]) => {
+    for (const [color, lw] of [["rgba(255,255,255,0.9)", 0.34], ["#374151", 0.12]]) { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.strokeStyle = color; ctx.lineWidth = lw * u; ctx.stroke(); }
+  };
   // nombres de los establecimientos de interés (se reservan primero: tienen prioridad)
   const nombresSel = [];
   if (o.etiquetaSel === "nombre" || o.etiquetaSel === "clues") {
     ctx.font = fuente(1.55 * u, 700);
-    for (const p of seleccion) {
-      if (p.LATITUD == null) continue;
-      const [x, y] = pr(p.LONGITUD, p.LATITUD);
-      const t = o.etiquetaSel === "clues" ? p.CLUES : titleCase(p["NOMBRE DE LA UNIDAD"]);
-      const w = ctx.measureText(t).width, h = 1.55 * u * 1.3;
-      const opciones = [[x + rsSel * 1.5, y, "left"], [x - rsSel * 1.5, y, "right"], [x, y - rsSel - h * 0.7, "center"], [x, y + rsSel + h * 0.7, "center"]];
-      for (const [lx, ly, al] of opciones) {
-        const x0 = al === "left" ? lx : al === "right" ? lx - w : lx - w / 2;
-        const c = [x0 - 0.3 * u, ly - h / 2, x0 + w + 0.3 * u, ly + h / 2];
-        if (!choca(c) || lx === opciones[opciones.length - 1][0]) { ocupado.push(c); nombresSel.push([t, lx, ly, al]); break; }
-      }
+    for (const { p, x, y } of marcSel) {
+      const n = buscarLugar(o.etiquetaSel === "clues" ? p.CLUES : titleCase(p["NOMBRE DE LA UNIDAD"]), x, y, 1.55 * u, rsSel * 1.5, Math.max(R.w, R.h) * 0.6);
+      if (n) { nombrar(n); nombresSel.push(n); }
     }
   }
-  const colocar = (t, x, y, px, peso, color, forzar = false) => {
+  const colocar = (t, x, y, px, peso, color) => {
     ctx.font = fuente(px, peso);
     const w = ctx.measureText(t).width, h = px * 1.25 * ESC_T;
     const d = h * 0.95;
     for (const [dx, dy] of [[0, 0], [0, -d], [0, d], [w / 2 + 0.6 * u, 0], [-w / 2 - 0.6 * u, 0], [0, -2 * d], [0, 2 * d]]) {
       const c = [x + dx - w / 2 - 0.3 * u, y + dy - h / 2, x + dx + w / 2 + 0.3 * u, y + dy + h / 2];
-      if (!dentroMapa(c) || choca(c)) continue;
-      ocupado.push(c);
+      if (!dentroMapa(c) || choca(c) || guias.some((q) => cruzaCaja(q, c))) continue;
+      ocupar(c); nombres.push(c);
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       textoHalo(ctx, t, x + dx, y + dy, px, color);
       return true;
     }
-    if (forzar) { ctx.textAlign = "center"; ctx.textBaseline = "middle"; textoHalo(ctx, t, x, y, px, color); }
     return false;
   };
   // jurisdicciones (más importantes) antes que municipios
@@ -683,27 +762,26 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
     const cand = mz.loc
       .filter((l) => (ref.localidadesRurales || l.urbana) && l.lng >= ba && l.lng <= bc && l.lat >= bb && l.lat <= bd && (!enEstudio || enEstudio.has(claveLoc(l.ent, l.mun))))
       .sort((x, y) => y.area - x.area);
-    const fs = 1.45 * u;
+    const fs = 1.45 * u, nLoc = ref.localidadesN || 12;
     let n = 0;
-    for (const l of cand) {
-      if (n >= (ref.localidadesN || 12)) break;
+    for (const l of cand.slice(0, nLoc * 6)) {
+      if (n >= nLoc) break;
       const [x, y] = pr(l.lng, l.lat);
       ctx.font = fuente(fs, 600);
-      const w = ctx.measureText(l.nombre).width, h = fs * 1.3 * ESC_T;
-      const opciones = [[x + 0.9 * u, "left"], [x - 0.9 * u, "right"]];
-      let ok = false;
-      for (const [lx, al] of opciones) {
-        const x0 = al === "left" ? lx : lx - w;
-        const c = [Math.min(x0, x - 0.6 * u) - 0.2 * u, y - h / 2, Math.max(x0 + w, x + 0.6 * u) + 0.2 * u, y + h / 2];
-        if (!dentroMapa(c) || choca(c)) continue;
-        ocupado.push(c);
+      // si una unidad ya ocupa el lugar exacto, no se dibuja el punto negro: el nombre va junto a ella
+      const punto = [x - 0.55 * u, y - 0.55 * u, x + 0.55 * u, y + 0.55 * u], libre = dentroMapa(punto) && !choca(punto);
+      const lugar = buscarLugar(l.nombre, x, y, fs, 0.95 * u, (n < 8 ? 13 : 7) * u);
+      if (!lugar) continue;
+      if (lugar.guia) trazarGuia(lugar.guia);
+      if (libre) {
+        ocupar(punto);
         ctx.beginPath(); ctx.arc(x, y, 0.45 * u, 0, Math.PI * 2);
         ctx.fillStyle = "#111827"; ctx.fill(); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 0.16 * u; ctx.stroke();
-        ctx.textAlign = al; ctx.textBaseline = "middle";
-        textoHalo(ctx, l.nombre, lx, y, fs, "#111827");
-        ok = true; break;
       }
-      if (ok) n++;
+      nombrar(lugar);
+      ctx.textAlign = lugar.al; ctx.textBaseline = "middle";
+      textoHalo(ctx, l.nombre, lugar.lx, lugar.ly, fs, "#111827");
+      n++;
     }
   }
   if (o.etiquetas.municipios && prep.munsEstudio.length <= 160)
@@ -747,7 +825,7 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
         const w = ctx.measureText(v.num).width / 2 + 0.45 * u, h = px * ESC_T * 0.78;
         const c = [x - w - 0.2 * u, y - h - 0.2 * u, x + w + 0.2 * u, y + h + 0.2 * u];
         if (!dentroMapa(c) || choca(c)) continue;
-        ocupado.push(c); todos.push([x, y]); previos.set(v.num, [...antes, [x, y]]);
+        ocupar(c); todos.push([x, y]); previos.set(v.num, [...antes, [x, y]]);
         ctx.fillStyle = "#ffffff"; ctx.fillRect(x - w, y - h, w * 2, h * 2);
         ctx.strokeStyle = VIAS[cl][0]; ctx.lineWidth = 0.12 * u; ctx.strokeRect(x - w, y - h, w * 2, h * 2);
         ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#1f2937"; ctx.fillText(v.num, x, y);
@@ -773,10 +851,14 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
 
   // 6) Establecimientos seleccionados (encima de todo)
   if (seleccion.length) {
-    const rs = Math.max(1.7 * u, tamPuntos(o, prep.puntos.length) * u * 0.24) * (o.tamSel || 1) * (o.etiquetaSel === "numero" ? 1 : 0.8);
-    seleccion.forEach((p, i) => {
-      if (p.LATITUD == null) return;
-      const [x, y] = pr(p.LONGITUD, p.LATITUD);
+    const rs = rsSel;
+    for (const { x, y, x0, y0 } of marcSel) if (Math.hypot(x - x0, y - y0) > rs * 0.35) {
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 0.45 * u; ctx.stroke();
+      ctx.strokeStyle = "#111827"; ctx.lineWidth = 0.18 * u; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x0, y0, 0.32 * u, 0, Math.PI * 2); ctx.fillStyle = "#111827"; ctx.fill();
+    }
+    for (const n of nombresSel) if (n.guia) trazarGuia(n.guia);
+    for (const { i, x, y } of marcSel) {
       ctx.beginPath();
       ctx.arc(x, y, rs, 0, Math.PI * 2);
       ctx.fillStyle = o.colorSel;
@@ -791,18 +873,16 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
         ctx.fillStyle = esOscuro(o.colorSel) ? "#ffffff" : "#111827";
         ctx.fillText(String(i + 1), x, y + rs * 0.05);
       }
-    });
+    }
   }
   ctx.font = fuente(1.55 * u, 700);
-  for (const [t, lx, ly, al] of nombresSel) { ctx.textAlign = al; ctx.textBaseline = "middle"; textoHalo(ctx, t, lx, ly, 1.55 * u, "#111827"); }
+  for (const n of nombresSel) { ctx.textAlign = n.al; ctx.textBaseline = "middle"; textoHalo(ctx, n.t, n.lx, n.ly, 1.55 * u, "#111827"); }
   ctx.restore();
 
   // 7) Marco, norte y escala
   if (o.elementos.marco) { ctx.strokeStyle = "#111827"; ctx.lineWidth = 0.14 * u; ctx.strokeRect(R.x, R.y, R.w, R.h); }
-  // norte y escala se apartan de la esquina donde va la leyenda
-  const norteIzq = esquinaLeyenda === "sup-der";
-  if (o.elementos.norte) dibujarNorte(ctx, norteIzq ? R.x + 4 * u : R.x + R.w - 5.5 * u, R.y + 2.2 * u, u);
-  if (o.elementos.escala) dibujarEscala(ctx, R, u, pr, esquinaLeyenda === "inf-izq");
+  if (norte) dibujarNorte(ctx, norte.x, R.y + 1.8 * u, u);
+  if (escala) dibujarEscala(ctx, u, escala);
   return pr;
 }
 
@@ -971,24 +1051,41 @@ function dibujarNorte(ctx, x, y, u) {
   ctx.fillStyle = "#111827"; ctx.fill(); ctx.stroke();
 }
 
-function dibujarEscala(ctx, R, u, pr, derecha = false) {
+/* Medidas de la escala gráfica (las usa quien la dibuja y quien reserva su lugar) */
+function medidasEscala(ctx, R, u, pr) {
   const kmPorPx = 111.32 / pr.s;
   const objetivo = R.w * 0.24 * kmPorPx;
   const p10 = 10 ** Math.floor(Math.log10(objetivo));
   const total = [1, 2, 2.5, 5, 10].map((f) => f * p10).filter((v) => v <= objetivo).pop() || p10;
-  const tramos = total / p10 === 2.5 || total / p10 === 5 ? 5 : 4;
-  const ancho = total / kmPorPx;
-  const x0 = derecha ? R.x + R.w - ancho - 7 * u : R.x + 2.5 * u, y0 = R.y + R.h - 3 * u, alto = 0.75 * u;
-  ctx.fillStyle = "rgba(255,255,255,0.78)";
-  ctx.fillRect(x0 - 1.2 * u, y0 - 4.2 * u, ancho + 2.4 * u + 4 * u, 5.8 * u);
-  for (let i = 0; i < tramos; i++) {
-    ctx.fillStyle = i % 2 ? "#ffffff" : "#111827";
-    ctx.fillRect(x0 + (ancho / tramos) * i, y0, ancho / tramos, alto);
-  }
-  ctx.strokeStyle = "#111827"; ctx.lineWidth = 0.12 * u; ctx.strokeRect(x0, y0, ancho, alto);
-  ctx.font = fuente(1.5 * u, 500); ctx.fillStyle = "#111827"; ctx.textBaseline = "bottom"; ctx.textAlign = "center";
   const fmtKm = (v) => v.toLocaleString("es-MX", { maximumFractionDigits: 1 });
-  [0, tramos / 2, tramos].forEach((i) => { if (Number.isInteger(i)) ctx.fillText(i === tramos ? `${fmtKm((total * i) / tramos)} km` : fmtKm((total * i) / tramos), x0 + (ancho / tramos) * i + (i === tramos ? 1.8 * u : 0), y0 - 0.5 * u); });
+  ctx.font = fuente(1.5 * u, 500);
+  const medio = (t) => ctx.measureText(t).width / 2;
+  const ancho = total / kmPorPx, izq = medio("0"), der = medio(fmtKm(total)), km = ctx.measureText(" km").width;
+  return { total, ancho, fmtKm, tramos: total / p10 === 2.5 || total / p10 === 5 ? 5 : 4, izq, der, w: izq + ancho + der + km + 2 * u, h: (1.5 * ESC_T + 0.5 + 0.75 + 1.8) * u };
+}
+function cajaEscala(ctx, R, u, pr, lado, arriba) { // lado: 0 izquierda … 1 derecha
+  const e = medidasEscala(ctx, R, u, pr);
+  const x = R.x + 1.2 * u + lado * (R.w - e.w - 2.4 * u), y = arriba ? R.y + 1.2 * u : R.y + R.h - e.h - 1.2 * u;
+  return { ...e, x, y, c: [x, y, x + e.w, y + e.h] };
+}
+const cajaNorte = (R, u, lado) => { const x = lado === "izq" ? R.x + 4 * u : R.x + R.w - 4 * u; return { x, c: [x - 3 * u, R.y + 0.6 * u, x + 3 * u, R.y + 12.4 * u] }; };
+
+function dibujarEscala(ctx, u, e) {
+  const x0 = e.x + u + e.izq, y0 = e.y + e.h - 1.65 * u, alto = 0.75 * u;
+  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  ctx.fillRect(e.x, e.y, e.w, e.h);
+  for (let i = 0; i < e.tramos; i++) {
+    ctx.fillStyle = i % 2 ? "#ffffff" : "#111827";
+    ctx.fillRect(x0 + (e.ancho / e.tramos) * i, y0, e.ancho / e.tramos, alto);
+  }
+  ctx.strokeStyle = "#111827"; ctx.lineWidth = 0.12 * u; ctx.strokeRect(x0, y0, e.ancho, alto);
+  ctx.font = fuente(1.5 * u, 500); ctx.fillStyle = "#111827"; ctx.textBaseline = "bottom"; ctx.textAlign = "center";
+  const marca = (f) => ctx.fillText(e.fmtKm(e.total * f), x0 + e.ancho * f, y0 - 0.4 * u);
+  const w = (t) => ctx.measureText(t).width;
+  marca(0);
+  if (e.tramos % 2 === 0 && w(e.fmtKm(e.total / 2)) + w(e.fmtKm(e.total)) + 2 * u < e.ancho) marca(0.5);
+  ctx.textAlign = "left";
+  ctx.fillText(`${e.fmtKm(e.total)} km`, x0 + e.ancho - e.der, y0 - 0.4 * u);
 }
 
 function dibujarInset(ctx, R, u, g, o, prep) {
@@ -1020,36 +1117,49 @@ function dibujarInset(ctx, R, u, g, o, prep) {
 }
 
 /* Leyenda + mapa de ubicación + notas */
-/* Panel: si la leyenda o las notas no caben, se reduce el texto (hasta 60 %) en lugar de recortar */
-function dibujarPanel(ctx, P, u, g, o, prep, conLeyenda) {
+/* Panel: si la leyenda o las notas no caben, se reducen poco a poco el texto y el mapa de ubicación; nada se recorta ni se encima */
+const AJUSTES = [[1, 1], [0.93, 1], [0.87, 0.9], [0.82, 0.8], [0.76, 0.7], [0.7, 0.6], [0.64, 0.55], [0.58, 0.5], [0.52, 0.45], [0.46, 0.4], [0.41, 0.35]]; // [texto, mapa de ubicación]
+// índice del primer ajuste con el que todo cabe (AJUSTES.length si ninguno)
+function ajustePanel(ctx, P, u, g, o, prep, conLeyenda) {
   const base = ESC_T;
-  let elegido = 0.6;
-  for (const f of [1, 0.92, 0.85, 0.78, 0.7, 0.64]) {
-    ESC_T = base * f;
-    const r = panelInterno(medidor(ctx), P, u, g, o, prep, conLeyenda);
-    if (r.completo) { elegido = f; break; }
+  let i = 0;
+  for (; i < AJUSTES.length; i++) {
+    ESC_T = base * AJUSTES[i][0];
+    if (panelInterno(medidor(ctx), P, u, g, o, prep, conLeyenda, AJUSTES[i][1]).completo) break;
   }
-  ESC_T = base * elegido;
-  panelInterno(ctx, P, u, g, o, prep, conLeyenda);
   ESC_T = base;
+  return i;
+}
+function dibujarPanel(ctx, P, u, g, o, prep, conLeyenda) {
+  const base = ESC_T, i = ajustePanel(ctx, P, u, g, o, prep, conLeyenda), a = AJUSTES[Math.min(i, AJUSTES.length - 1)];
+  ESC_T = base * a[0];
+  panelInterno(ctx, P, u, g, o, prep, conLeyenda, a[1]);
+  ESC_T = base;
+  return i < AJUSTES.length;
 }
 
-function panelInterno(ctx, P, u, g, o, prep, conLeyenda) {
+function panelInterno(ctx, P, u, g, o, prep, conLeyenda, escInset = 1) {
   let completo = true;
   const lateral = P.tipo === "lateral";
   let colL, colR;
   if (lateral) colL = colR = { x: P.x, w: P.w };
   else { colL = { x: P.x, w: P.w * 0.56 }; colR = { x: P.x + P.w * 0.6, w: P.w * 0.4 }; }
 
+  const abajoSolo = !lateral && !conLeyenda; // sin leyenda: notas a la izquierda y mapa de ubicación a la derecha
+  if (abajoSolo) { colL = { x: P.x, w: P.w * 0.7 }; colR = { x: P.x + P.w * 0.74, w: P.w * 0.26 }; }
+
   // Mapa de ubicación
   let yR = P.y;
   if (o.elementos.inset && !prep.nacional) {
     // es solo referencia: ocupa una parte del panel (65 % del ancho por defecto)
-    const w = colR.w * Math.min(1, Math.max(0.35, o.tamInset ?? 0.65)), h = w * 0.62;
-    dibujarInset(ctx, { x: colR.x, y: yR, w, h }, u, g, o, prep);
+    let w = colR.w * Math.min(1, Math.max(0.35, o.tamInset ?? 0.65)) * escInset;
+    if (abajoSolo) w = Math.min(colR.w, P.h / 0.62);
+    const h = w * 0.62;
+    dibujarInset(ctx, { x: abajoSolo ? P.x + P.w - w : colR.x, y: yR, w, h }, u, g, o, prep);
     yR += h + 2.2 * u;
   }
   let y = lateral ? yR : P.y;
+  if (abajoSolo) { colR = colL; yR = P.y; }
   const limite = P.y + P.h;
 
   // Notas (abajo de la columna derecha / del panel lateral): se miden primero para reservar espacio
@@ -1093,19 +1203,37 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
   if (o.tituloLeyenda !== "") { ctx.fillText(o.tituloLeyenda ?? "Leyenda", colL.x, y); y += 5 * u * ESC_T; }
   const secciones = seccionesLeyenda(g, o, prep, true);
   const fl = 2 * u, paso = 3.1 * u * ESC_T, cuadro = 2.3 * u * Math.min(ESC_T, 1.2);
+  // Reparto de una sección en c columnas: cada texto usa los renglones que necesite
+  const repartir = (items, c) => {
+    const ancho = colL.w / c, porCol = Math.ceil(items.length / c), pos = [];
+    let alto = 0, yy = 0;
+    ctx.font = fuente(fl, 400);
+    items.forEach((it, i) => {
+      if (i % porCol === 0) yy = 0;
+      const sangria = it.sinMarca ? 0 : cuadro * (it.gradiente ? 2.4 : 1) + u;
+      const lineas = envolver(ctx, it.texto, ancho - sangria - u);
+      if (c > 1 && lineas.some((l) => ctx.measureText(l).width > ancho - sangria)) alto = Infinity; // una palabra no cabe: esta división no sirve
+      pos.push({ it, dx: Math.floor(i / porCol) * ancho, dy: yy, sangria, lineas });
+      yy += paso + (lineas.length - 1) * fl * 1.2 * ESC_T;
+      alto = Math.max(alto, yy);
+    });
+    return { pos, alto };
+  };
+  const altoTam = (s) => Math.max(paso, s.tamanos[0].r * 2 * u);
+  const altoTitulo = (s) => { ctx.font = fuente(fl * 1.12, 700); return envolver(ctx, s.titulo, colL.w).length * fl * 1.4 * ESC_T + 0.4 * u; };
   // ¿cabe todo en una columna? si no, las secciones largas usan las columnas disponibles
-  const altoSec = (s, c) => fl * 1.4 * ESC_T + 0.4 * u + (s.tamanos ? Math.max(paso, s.tamanos[0].r * 2 * u) : Math.ceil(s.items.length / c) * paso) + 1.6 * u;
-  const unaCol = secciones.reduce((t, s) => t + altoSec(s, 1), 0) <= limiteLeyenda - y;
+  const unaCol = secciones.reduce((t, s) => t + altoTitulo(s) + (s.tamanos ? altoTam(s) : repartir(s.items, 1).alto) + 1.6 * u, 0) <= limiteLeyenda - y + 1.6 * u;
   let completo = true;
   for (const s of secciones) {
-    if (y + paso * 2 > limiteLeyenda) { completo = false; break; }
+    const titulo = altoTitulo(s);
+    if (y + titulo + (s.tamanos ? altoTam(s) : paso) > limiteLeyenda) { completo = false; break; }
     ctx.font = fuente(fl * 1.12, 700);
     ctx.fillStyle = "#1f2937";
     ctx.textBaseline = "top";
     for (const l of envolver(ctx, s.titulo, colL.w)) { ctx.fillText(l, colL.x, y); y += fl * 1.4 * ESC_T; }
     y += 0.4 * u;
     if (s.tamanos) { // círculos a la misma escala que en el mapa, de mayor a menor
-      const alto = Math.max(paso, s.tamanos[0].r * 2 * u);
+      const alto = altoTam(s);
       let x = colL.x;
       ctx.font = fuente(fl, 400); ctx.textBaseline = "middle"; ctx.textAlign = "left";
       for (const t of s.tamanos) {
@@ -1118,27 +1246,26 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
       y += alto + 1.6 * u;
       continue;
     }
-    const filas = Math.max(1, Math.floor((limiteLeyenda - y - cuadro) / paso) + 1); // la última fila termina antes del límite
-    const cols = Math.min(maxCols, Math.max(unaCol || s.items.length <= 3 ? 1 : maxCols, Math.ceil(s.items.length / filas)));
-    const cabe = filas * cols;
-    const items = s.items.length > cabe && cabe > 1 ? [...s.items.slice(0, cabe - 1), { texto: `… y ${s.items.length - cabe + 1} más`, sinMarca: true }] : s.items;
-    if (items !== s.items) completo = false;
-    const porCol = Math.ceil(items.length / cols), anchoCol = colL.w / cols;
-    items.forEach((it, i) => {
-      const cx = colL.x + Math.floor(i / porCol) * anchoCol, cy = y + (i % porCol) * paso;
+    // las columnas necesarias, o ninguna de más si no ahorran espacio
+    const espacio = limiteLeyenda - y;
+    let items = s.items, mejor = repartir(items, unaCol || items.length <= 3 ? 1 : maxCols);
+    if (mejor.alto === Infinity) mejor = repartir(items, 1);
+    for (let c = 1; c <= maxCols && mejor.alto > espacio; c++) { const k = repartir(items, c); if (k.alto < mejor.alto) mejor = k; }
+    if (mejor.alto > espacio + 0.6 * u) { // último recurso: resumir
+      completo = false;
+      for (let n = s.items.length - 1; n > 0; n--) { items = [...s.items.slice(0, n), { texto: `y ${s.items.length - n} más`, sinMarca: true }]; mejor = repartir(items, maxCols); if (mejor.alto === Infinity) mejor = repartir(items, 1); if (mejor.alto <= espacio) break; }
+    }
+    for (const { it, dx, dy, sangria, lineas } of mejor.pos) {
+      const cx = colL.x + dx, cy = y + dy;
       if (!it.sinMarca) dibujarMarca(ctx, it, cx, cy, cuadro, u);
       ctx.font = fuente(fl, 400);
       ctx.fillStyle = "#1f2937";
       ctx.textBaseline = "middle";
       ctx.textAlign = "left";
-      let t = it.texto;
-      const maxW = anchoCol - cuadro - 2 * u;
-      while (ctx.measureText(t).width > maxW && t.length > 4) t = t.slice(0, -2);
-      if (t !== it.texto) { t = t.replace(/\s*\S?$/, "") + "…"; completo = false; }
-      ctx.fillText(t, cx + (it.sinMarca ? 0 : cuadro * (it.gradiente ? 2.4 : 1) + 1 * u), cy + cuadro / 2);
+      lineas.forEach((l, k) => ctx.fillText(l, cx + sangria, cy + cuadro / 2 + k * fl * 1.2 * ESC_T));
       ctx.textBaseline = "top";
-    });
-    y += porCol * paso + 1.6 * u;
+    }
+    y += mejor.alto + 1.6 * u;
   }
   return { y, completo };
 }
@@ -1353,7 +1480,7 @@ function notasTexto(g, o, prep) {
   if (recursos) out.push([`Recursos al cierre de 2025: solo los reportan las instituciones públicas (${fmtN(g.unidades.filter((x) => filaDe(x) !== undefined).length)} de las ${fmtN(g.unidades.length)} unidades del mapa).`, false]);
   if (aprox) out.push([`En ${fmtN(aprox)} municipio${aprox === 1 ? "" : "s"}, ${g.tasa?.der ? "el número de derechohabientes" : "la población"} es una estimación de menor precisión (CV de 15% o más).`, false]);
   if (!prep.nacional && ents.length > 1 && ents.length <= 12) out.push([`Entidades: ${ents.join(", ")}`, false]);
-  if (g.filtrosTexto) out.push([`Filtros: ${g.filtrosTexto}`, false]);
+  if (g.filtrosTexto && !(o.subtitulo || "").includes(g.filtrosTexto)) out.push([`Filtros: ${g.filtrosTexto}`, false]);
   if (o.notas) out.push([o.notas, false]);
   const ne = `${viasVisibles(g, o, aplicarVista(prep.bbox, o.vista), prep.nacional).length || (o.ref?.casetas && g.casetas) ? "; INEGI, SICT e IMT, Red Nacional de Caminos 2026" : ""}${o.ref?.agua ? "; Natural Earth (ríos y lagos)" : ""}${o.elementos.paises !== false && g.paises ? "; © colaboradores de OpenStreetMap (países vecinos)" : ""}`;
   if (prep.saludComp && o.det.salud === "comparar") out.push([`Comparación: servicios de salud del Marco Geoestadístico contra unidades CLUES del filtro, a ${o.det.radio || 300} m en línea recta.`, false]);

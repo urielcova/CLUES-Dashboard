@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, entidadesGeo, municipiosGeo, paisesGeo } from "../datos";
 import { C, OSM_TILES, instInfo } from "../instituciones";
+import { colocador } from "./rotulos";
 import { ZOOM_SIN_GRUPOS, crearCapaPuntos } from "./capaPuntos";
 import { VIAS_RNC, crearCapaMarco } from "./capaMarco";
 import { ICO_EXPAND, ICO_GMAPS, ICO_LOCATE, makePin, popupHtml, popupOpts } from "./leaflet";
@@ -221,7 +222,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
         const Capa = crearCapaMarco(L, (b) => (lyr.current.cajasEnt || [])
           .filter(([, a, s, c, n]) => c >= b.getWest() && a <= b.getEast() && n >= b.getSouth() && s <= b.getNorth())
           .map(([e, a, s, c, n]) => [e, (Math.min(c, b.getEast()) - Math.max(a, b.getWest())) * (Math.min(n, b.getNorth()) - Math.max(s, b.getSouth()))])
-          .sort((x, y) => y[1] - x[1]).map(([e]) => e));
+          .sort((x, y) => y[1] - x[1]).map(([e]) => e), () => lyr.current.puntos);
         lyr.current.marco = new Capa();
       }
       lyr.current.marco.fijarModo(modo);
@@ -250,49 +251,37 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     const { etiquetas } = lyr.current;
     const map = mapRef.current;
     if (!etiquetas || !map) return;
-    etiquetas.clearLayers();
-    if (tilesOk !== false) return;
-    const lbl = (lat, lng, txt, cls) =>
-      L.marker([lat, lng], { pane: "etiquetas", interactive: false, keyboard: false, icon: L.divIcon({ className: "", html: `<span class="${cls}">${esc(txt)}</span>`, iconSize: [0, 0] }) }).addTo(etiquetas);
-    if (zoom < 7) {
-      // nombre corto; si dos chocan queda la entidad más extensa (las demás aparecen al acercarse)
-      const area = (i) => { const c = lyr.current.cajasEnt?.[i]; return c ? (c[3] - c[1]) * (c[4] - c[2]) : 0; };
-      const puestas = [];
-      for (const i of ENT_CENTROS.map((_, k) => k).sort((a, b) => area(b) - area(a))) {
-        const [la, lo] = ENT_CENTROS[i];
-        const txt = ENT_NOMBRES[i] === "MEXICO" ? "Edo. de México" : titleCase(normEntidad(ENT_NOMBRES[i]));
-        const p = map.project([la, lo], zoom), w = txt.length * 3.7 + 5, h = 9;
-        const r = [p.x - w, p.y - h, p.x + w, p.y + h];
-        if (puestas.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) continue;
-        puestas.push(r);
-        lbl(la, lo, txt, "clues-lbl clues-lbl-ent");
+    const poner = () => {
+      etiquetas.clearLayers();
+      const z = map.getZoom();
+      if (tilesOk !== false || z >= 8) return; // desde zoom 8 los nombres los dibuja el mapa base INEGI (capaMarco)
+      const lugares = colocador(map, lyr.current.puntos), b = map.getBounds().pad(0.1);
+      const lbl = (lat, lng, txt, cls, ancho, lejos) => {
+        if (!b.contains([lat, lng])) return false;
+        const p = map.latLngToContainerPoint([lat, lng]), c = lugares.lugar(p.x, p.y, txt.length * ancho + 8, 16, lejos);
+        if (c) L.marker(map.containerPointToLatLng(c), { pane: "etiquetas", interactive: false, keyboard: false, icon: L.divIcon({ className: "", html: `<span class="${cls}">${esc(txt)}</span>`, iconSize: [0, 0] }) }).addTo(etiquetas);
+        return !!c;
+      };
+      if (z < 7) {
+        // nombre corto; si dos chocan queda la entidad más extensa (las demás aparecen al acercarse)
+        const area = (i) => { const c = lyr.current.cajasEnt?.[i]; return c ? (c[3] - c[1]) * (c[4] - c[2]) : 0; };
+        for (const i of ENT_CENTROS.map((_, k) => k).sort((a, b) => area(b) - area(a)))
+          lbl(...ENT_CENTROS[i], ENT_NOMBRES[i] === "MEXICO" ? "Edo. de México" : titleCase(normEntidad(ENT_NOMBRES[i])), "clues-lbl clues-lbl-ent", 7.4, z < 6 ? 16 : 32);
+        for (const [txt, la, lo] of PAISES_LBL) lbl(la, lo, txt, "clues-lbl clues-lbl-pais", 7.4, 8);
+      } else if (localidades) {
+        // Localidades (centro de sus unidades CLUES verificadas), por importancia
+        let n = 0;
+        for (const [la, lo, unidades, nombre, ent] of localidades) {
+          if (unidades < 25 || n > 180) break; // vienen ordenadas de mayor a menor
+          if (setEntF.size && !setEntF.has(fold(ent))) continue;
+          const grande = unidades >= 60;
+          if (lbl(la, lo, titleCase(nombre), `clues-lbl ${grande ? "clues-lbl-ciudad" : "clues-lbl-loc"}`, grande ? 7.6 : 6.6, grande ? 32 : 16)) n++;
+        }
       }
-      for (const [txt, la, lo] of PAISES_LBL) {
-        const p = map.project([la, lo], zoom), w = txt.length * 3.9 + 4, r = [p.x - w, p.y - 9, p.x + w, p.y + 9];
-        if (puestas.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) continue;
-        puestas.push(r);
-        lbl(la, lo, txt, "clues-lbl clues-lbl-pais");
-      }
-    } else if (localidades && zoom < 8) { // desde zoom 8 los nombres los dibuja el mapa base INEGI (capaMarco)
-      // Localidades (centro de sus unidades CLUES verificadas), por importancia y sin encimarse
-      const minUnidades = zoom < 8 ? 25 : zoom < 9 ? 8 : zoom < 10 ? 3 : zoom < 11 ? 2 : 1;
-      const b = map.getBounds();
-      const puestos = [];
-      for (const [la, lo, n, nombre, ent] of localidades) {
-        if (n < minUnidades) break; // vienen ordenadas de mayor a menor
-        if (setEntF.size && !setEntF.has(fold(ent))) continue;
-        if (!b.contains([la, lo])) continue;
-        const txt = titleCase(nombre);
-        const pt = map.latLngToContainerPoint([la, lo]);
-        const grande = n >= 60;
-        const w = txt.length * (grande ? 7 : 6.2) + 10, h = grande ? 18 : 15;
-        const r = [pt.x - w / 2, pt.y - h / 2, pt.x + w / 2, pt.y + h / 2];
-        if (puestos.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) continue;
-        puestos.push(r);
-        lbl(la, lo, txt, `clues-lbl ${grande ? "clues-lbl-ciudad" : "clues-lbl-loc"}`);
-        if (puestos.length > 180) break;
-      }
-    }
+    };
+    poner();
+    map.on("clues:puntos", poner);
+    return () => map.off("clues:puntos", poner);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [L, tilesOk, zoom, vista, localidades, setEntF, entFC]);
   useEffect(() => { if (verMunicipios && !munFC) municipiosGeo().then(setMunFC); }, [verMunicipios, munFC]);
@@ -422,10 +411,10 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     };
     // tu ubicación + las unidades más cercanas, todas a la vista; o solo la unidad
     const b = focus.bounds && L.latLngBounds(focus.bounds);
-    const z = b ? Math.min(16, map.getBoundsZoom(b, false, L.point(60, 60))) : focus.zoom;
+    const z = b ? Math.min(16, map.getBoundsZoom(b, false, L.point(120, 60 + Math.min(170, map.getSize().y * 0.3)))) : focus.zoom;
     if (map.getZoom() !== z || map.getCenter().distanceTo(b ? b.getCenter() : destino) > 2) {
       map.once("moveend", abrir); // antes de mover: un salto largo avisa «moveend» en el acto, sin animación
-      if (b) map.fitBounds(b, { padding: [60, 60], maxZoom: 16, animate: true });
+      if (b) map.fitBounds(b, { paddingTopLeft: [60, 60], paddingBottomRight: [60, Math.min(170, map.getSize().y * 0.3)], maxZoom: 16, animate: true }); // abajo va la tarjeta
       else map.setView(destino, z, { animate: true });
     } else {
       live.current.onVista?.(map.getBounds()); // sin movimiento no hay "moveend": avisar la vista igual

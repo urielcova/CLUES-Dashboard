@@ -227,12 +227,12 @@ export function Resumen({ filtrados, sinInst, sinLugar, enPais, recursos, cuenta
           <Panel id="resumen-lugares" titulo={porMun ? "Dónde están, por municipio" : "Dónde están, por entidad"} ayuda={porMun ? "Toca un municipio para ver solo sus unidades" : "Toca una entidad para ver sus municipios"}>
             {pob && (
               <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px] text-neutral-700">
-                <select value={contar} onChange={(e) => setContar(e.target.value)} aria-label="Qué comparar" className="min-w-0 max-w-full flex-1 basis-36 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 font-medium text-neutral-900">
+                <select value={contar} onChange={(e) => setContar(e.target.value)} aria-label="Qué comparar" className="min-w-0 max-w-full flex-1 basis-full min-[420px]:basis-48 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 font-medium text-neutral-900">
                   <option value="unidades">Unidades</option>
                   <option value="hospitales">Hospitales</option>
                   {recursos && GRUPOS_RECURSO.map((g) => <optgroup key={g} label={g}>{RECURSOS.filter((x) => x.grupo === g).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</optgroup>)}
                 </select>
-                <select value={modo === "der" && !grupo ? "hab" : modo} onChange={(e) => setModo(e.target.value)} aria-label="Cómo comparar" className="min-w-0 max-w-full flex-1 basis-36 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 font-medium text-neutral-900">
+                <select value={modo === "der" && !grupo ? "hab" : modo} onChange={(e) => setModo(e.target.value)} aria-label="Cómo comparar" className="min-w-0 max-w-full flex-1 basis-full min-[420px]:basis-48 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 font-medium text-neutral-900">
                   <option value="total">Número total</option>
                   <option value="hab">Según sus habitantes</option>
                   {grupo && <option value="der">Según sus derechohabientes</option>}

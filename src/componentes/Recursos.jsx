@@ -17,7 +17,7 @@ export function FiltroRecursos({ valor, onChange }) {
           return (
             <label key={id} className="block text-[13px] text-white/90">
               <span className="flex items-baseline justify-between gap-3"><span className="font-semibold">{r.nombre}</span><span className={`tabular-nums ${v ? "font-bold text-[#E9CF9F]" : "text-white/70"}`}>{v ? `${fmtN(v)} o más` : "Todas"}</span></span>
-              <input type="range" min={0} max={pasos.length - 1} step={1} value={Math.max(0, pasos.indexOf(v))} onChange={(e) => min(id, pasos[+e.target.value])} aria-valuetext={v ? textoMin(id, v) : "Sin mínimo"} className="mt-1 w-full" style={{ accentColor: "#E9CF9F" }} />
+              <input type="range" min={0} max={pasos.length - 1} step={1} value={Math.max(0, pasos.indexOf(v))} onChange={(e) => min(id, pasos[+e.target.value])} aria-valuetext={v ? textoMin(id, v) : "Sin mínimo"} className="mt-1 w-full" style={{ "--p": `${(Math.max(0, pasos.indexOf(v)) / (pasos.length - 1)) * 100}%` }} />
             </label>
           );
         })}

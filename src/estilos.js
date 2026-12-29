@@ -20,6 +20,15 @@ export const CUSTOM_CSS = `
 .leaflet-container{font-family:Montserrat,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
 .clues-root .leaflet-control-attribution{font-size:10px!important;line-height:1.4!important;padding:0 5px!important}
 .clues-root .leaflet-control-attribution a{font-size:10px!important}
+/* créditos y escala nunca comparten renglón */
+.clues-root .leaflet-control-attribution{text-align:right}
+@media (min-width:640px){.clues-root .leaflet-bottom.leaflet-right{max-width:calc(100% - 140px)}}
+@media (max-width:639px){.clues-root .leaflet-bottom.leaflet-left{bottom:46px}}
+.clues-oscuro input[type=range]{-webkit-appearance:none;appearance:none;height:20px;background:transparent;cursor:pointer}
+.clues-oscuro input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(to right,#E9CF9F var(--p,0%),rgba(255,255,255,.28) var(--p,0%))}
+.clues-oscuro input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:linear-gradient(to right,#E9CF9F var(--p,0%),rgba(255,255,255,.28) var(--p,0%))}
+.clues-oscuro input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;background:#E9CF9F}
+.clues-oscuro input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:#E9CF9F}
 .clues-root .leaflet-bar a{width:32px;height:32px;line-height:32px}
 .clues-points{position:absolute;left:0;top:0}
 .clues-ctrl a{display:flex!important;align-items:center;justify-content:center;width:34px!important;height:34px!important;color:#9F2241!important;background:#fff}

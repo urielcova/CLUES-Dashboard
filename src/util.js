@@ -16,7 +16,14 @@ export const fmtN = (n) => n.toLocaleString("es-MX");
    y repone los acentos que el catálogo omite en entidades e instituciones */
 const SIGLAS = new Set("umf umfh umaps umaa umae umm hgz hgzmf hgr hgrmf hgs hgsz hgsmf hgo hgp caf mcaf cmf cmn cmct uneme uma capa capasits ceaps cessa crit imss issste issemym isssteson ssa dif cij pemex sedena semar inegi unam ipn vih sida sc sapi cv rl clues ii iii iv vi vii viii ix xi xii xiii xiv xv xvi xvii xviii xix xx xxi xxii xxiii".split(" "));
 const MENORES = new Set("de del y e en a al con para por".split(" "));
-const ACENTOS = { mexico: "méxico", leon: "león", michoacan: "michoacán", queretaro: "querétaro", potosi: "potosí", yucatan: "yucatán", secretaria: "secretaría", petroleos: "petróleos", medicos: "médicos", fiscalia: "fiscalía", procuraduria: "procuraduría", republica: "república" };
+// palabras de lugares e instituciones que el INEGI escribe con acento (nombres del Marco Geoestadístico)
+const ACENTOS = Object.fromEntries(`médica clínica cirugía acámbaro agustín alejandría alemán alpatláhuac américas andrés anáhuac apatzingán ascensión bahía barragán bartolomé benemérito benjamín benítez bolívar bácum bárbara café camarón cancún
+  capitán carbón castrejón catalán chocholá ciénega colón comitán copándaro cosalá cristóbal cuauhtémoc cuitláhuac cárdenas córdoba córdova damián domínguez díaz elías enríquez espíritu farías
+  fernández fiscalía fortín galván garcía gonzález gutiérrez guzmán gómez huehuetán huépac inés ixtacomitán jerónimo jesús jicayán jiménez joaquín josé julián juárez león limón lucía lázaro
+  lópez magón marqués martín martínez maría marín matías mazatán maíz medellín misión murguía mártires médicos méndez mérida méxico múgica nezahualcóyotl nicolás obregón ordóñez pabellón
+  paraíso parácuaro pesquería petróleos peñón pinzón potosí procuraduría purísima pátzcuaro pénjamo pérez queréndaro querétaro quintín ramírez rayón república rincón rodríguez román ríos
+  sebastián secretaría serdán simón suárez sánchez súchil tamuín tarímbaro tecomán tecámac terán tizapán tomás tonalá torreón túxpam unión valdés villagrán volcán vázquez xicohténcatl
+  xicoténcatl yajalón yucatán yurécuaro zitácuaro zoquiápam zúñiga álamo álamos álvarez álvaro ángel ángeles ánimas ávila ñumí úrsulo`.split(/\s+/).map((w) => [w.normalize("NFD").replace(/[\u0300-\u0302\u0304-\u036f]/g, "").normalize("NFC"), w]));
 const _titulos = new Map(); // memoria: los mismos nombres se piden miles de veces
 export function titleCase(s) {
   if (_titulos.has(s)) return _titulos.get(s);
@@ -25,9 +32,9 @@ export function titleCase(s) {
     const inicio = i === 0 || /[(".«/-]$/.test(t.slice(0, i)), antes = previa;
     previa = w;
     if (SIGLAS.has(w)) return w.toUpperCase();
-    if (/^['’]/.test(t.slice(i - 1))) return w; // apóstrofo dentro de la palabra
+    if (/^['’]/.test(t.slice(i - 1)) && !/(^|\s)[od]['’]$/.test(t.slice(0, i))) return w; // apóstrofo dentro de la palabra (pero O'Horán)
     if (!inicio && t[i + w.length] !== "." && (MENORES.has(w) || (/^(la|las|los|el)$/.test(w) && /^(de|en|a|y|para|con|por)$/.test(antes)))) return w;
-    const x = ACENTOS[w] || w.replace(/cion$/, "ción");
+    const x = ACENTOS[w] || w.replace(/cion$/, "ción").replace(/(tl|ac)an$/, "$1án").replace(/^horan$/, "horán");
     return x[0].toUpperCase() + x.slice(1);
   });
   _titulos.set(s, r);
