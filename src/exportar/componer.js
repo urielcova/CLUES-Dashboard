@@ -3,7 +3,8 @@
    cos(latitud central) — coordenadas WGS 84 (EPSG:4326). */
 import { C, INST_COLOR, NIVEL_COLOR, instInfo, trazarForma } from "../instituciones";
 import { claveDeUnidad } from "../datos";
-import { fold, nomEnt, titleCase, fmtN } from "../util";
+import { filaDe, recursoDe } from "../recursos";
+import { claveLugar, fold, nomEnt, titleCase, fmtN } from "../util";
 import { claseDe, clasificar } from "./clasificar";
 import { esOscuro, paletaCat, paletaSec, rampa } from "./paletas";
 
@@ -66,12 +67,12 @@ const areaKm2 = (f) => {
     }
   return t;
 };
-export const claveMun = (ent, mun) => fold(`${ent}||${mun}`);
+export const claveMun = (ent, mun) => claveLugar(`${ent}||${mun}`);
 
 export function preparar(g, o) {
   const { entFC, munFC, unidades, selEnt, selMun, jurPorMun, seleccion } = g;
   const setEnt = new Set(selEnt.map((e) => fold(e)));
-  const setMun = new Set(selMun.map((k) => fold(k)));
+  const setMun = new Set(selMun.map(claveLugar));
   let munsEstudio = munFC.features.filter((f) =>
     setMun.size ? setMun.has(claveMun(f.properties.ent, f.properties.mun)) : setEnt.size ? setEnt.has(fold(f.properties.ent)) : true
   );
@@ -84,7 +85,14 @@ export function preparar(g, o) {
   // puntos dibujables
   const conCoord = unidades.filter((u) => u.LATITUD != null);
   const claveSel = new Set(seleccion.map((u) => u.CLUES));
-  const puntos = o.soloSeleccion ? conCoord.filter((u) => claveSel.has(u.CLUES)) : conCoord;
+  // tamaño según un recurso: solo las unidades que lo tienen, las mayores primero para que no tapen a las demás
+  const rec = g.recPuntos, valorPunto = rec ? new Map() : null;
+  let puntos = o.soloSeleccion ? conCoord.filter((u) => claveSel.has(u.CLUES)) : conCoord;
+  if (rec) {
+    for (const u of puntos) { const v = recursoDe(u, rec.id); if (v > 0) valorPunto.set(u, v); }
+    puntos = puntos.filter((u) => valorPunto.has(u)).sort((a, b) => valorPunto.get(b) - valorPunto.get(a));
+  }
+  const maxPunto = rec && puntos.length ? valorPunto.get(puntos[0]) : 0;
 
   // encuadre
   let bbox;
@@ -96,8 +104,15 @@ export function preparar(g, o) {
   } else bbox = nacional ? MEXICO_BBOX : bboxDe(munsEstudio);
 
   // conteo por municipio (con todas las unidades filtradas, tengan o no coordenadas)
-  const conteo = new Map(), claveU = claveDeUnidad(munFC);
-  for (const u of unidades) { if (o.municipios === "concentracion" && g.tasa && !g.tasa.cuenta(u)) continue; const k = claveU(u); conteo.set(k, (conteo.get(k) || 0) + 1); }
+  const conteo = new Map(), claveU = claveDeUnidad(munFC), concentra = o.municipios === "concentracion";
+  const med = concentra && g.med, valorU = concentra ? g.tasa?.valor || med.valor : () => 1;
+  const sinDato = med?.rec ? new Set() : null; // municipios donde ninguna unidad reporta el recurso
+  for (const u of unidades) {
+    const v = valorU(u), k = claveU(u);
+    if (v === null) { if (!conteo.has(k)) sinDato.add(k); continue; }
+    sinDato?.delete(k);
+    conteo.set(k, (conteo.get(k) || 0) + v);
+  }
 
   const relleno = new Map(); // CVEGEO → color
   const leyendaMun = [];
@@ -110,14 +125,14 @@ export function preparar(g, o) {
       const k = f.properties.key;
       const n = conteo.get(k) || 0;
       const hab = tasa ? tasa.mun.get(k) : 0;
-      valor.set(k, tasa ? (!n ? 0 : hab ? (n / hab) * tasa.por : NaN) : o.medida === "densidad" ? (n ? (n / Math.max(areaKm2(f), 1)) * 1000 : 0) : n);
+      valor.set(k, sinDato && (sinDato.has(k) || !conteo.size) ? null : tasa ? (!n ? 0 : hab ? (n / hab) * tasa.por : NaN) : o.medida === "densidad" ? (n ? (n / Math.max(areaKm2(f), 1)) * 1000 : 0) : n);
     }
     const positivos = [...valor.values()].filter((v) => v > 0);
     const cortes = clasificar(positivos, o.clases, o.metodo);
     const nCl = Math.max(1, cortes.length - 1), salta = o.invertir ? 0 : 1; // se omite el tono más claro, que se confunde con «sin unidades»
     const colores = rampa(paletaSec(o.paleta, o.paletaPersonal, o.invertir).c, nCl + salta).slice(salta);
     const exactos = o.metodo !== "iguales" && new Set(positivos).size <= o.clases;
-    for (const [k, v] of valor) relleno.set(k, Number.isNaN(v) ? "#c9c9c9" : v > 0 && cortes.length ? colores[claseDe(v, cortes)] : "#f2f2f2");
+    for (const [k, v] of valor) relleno.set(k, v === null || Number.isNaN(v) ? "#c9c9c9" : v > 0 && cortes.length ? colores[claseDe(v, cortes)] : "#f2f2f2");
     const dec = continua ? (cortes[1] < 1 ? 2 : cortes[1] < 10 ? 1 : 0) : 0;
     const fmt = (x) => x.toLocaleString("es-MX", { maximumFractionDigits: dec, minimumFractionDigits: dec });
     for (let i = 0; i < cortes.length - 1; i++) {
@@ -125,9 +140,10 @@ export function preparar(g, o) {
       const hi = cortes[i + 1];
       leyendaMun.push({ color: colores[i], texto: exactos || lo >= hi ? fmt(hi) : `${fmt(lo)} – ${fmt(hi)}` });
     }
-    if ([...valor.values()].some((v) => v === 0)) leyendaMun.push({ color: "#f2f2f2", texto: tasa?.hospitales ? "Sin hospitales" : tasa?.der?.id === "imss" ? "Sin unidades para derechohabientes" : "Sin unidades", borde: true });
+    if ([...valor.values()].some((v) => v === 0)) leyendaMun.push({ color: "#f2f2f2", texto: med.rec ? `Sin ${med.id === "enf" ? "personal de enfermería" : med.varios}` : med.id === "hospitales" ? "Sin hospitales" : tasa?.der?.id === "imss" ? "Sin unidades para derechohabientes" : "Sin unidades", borde: true });
+    if ([...valor.values()].includes(null)) leyendaMun.push({ color: "#c9c9c9", texto: "Ninguna unidad lo reporta" });
     if ([...valor.values()].some(Number.isNaN)) leyendaMun.push({ color: "#c9c9c9", texto: tasa?.der ? "Sin dato de derechohabientes" : "Sin dato de población" });
-    tituloMun = tasa ? `${tasa.que} ${tasa.unidad}` : o.medida === "densidad" ? "Unidades por 1,000 km²" : "Unidades por municipio";
+    tituloMun = tasa ? `${tasa.que} ${tasa.unidad}` : `${med.nombre} por ${o.medida === "densidad" ? "1,000 km²" : "municipio"}`;
   }
   const jurs = [];
   if (o.municipios === "jurisdiccion") {
@@ -221,7 +237,7 @@ export function preparar(g, o) {
       }
   }
 
-  return { munsEstudio, entEstudio, nacional, puntos, bbox, relleno, leyendaMun, tituloMun, jurs, conteo, setEnt, setMun, segJur, saludComp, bordeArea };
+  return { munsEstudio, entEstudio, nacional, puntos, valorPunto, maxPunto, bbox, relleno, leyendaMun, tituloMun, jurs, conteo, setEnt, setMun, segJur, saludComp, bordeArea };
 }
 
 /* ---------------- Utilidades de dibujo ---------------- */
@@ -570,10 +586,11 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   // 4) Puntos
   const seleccion = g.seleccion;
   const claveSel = new Set(seleccion.map((x) => x.CLUES));
+  const radioPunto = (p) => radioRecurso(o, prep, prep.valorPunto.get(p)) * u;
   if (o.puntos.ver) {
     const r = tamPuntos(o, prep.puntos.length) * u * 0.11;
     const grupos = new Map();
-    for (const p of prep.puntos) {
+    if (!prep.valorPunto) for (const p of prep.puntos) {
       if (claveSel.has(p.CLUES)) continue;
       const nv = o.puntos.formas && o.puntos.color === "nivel" ? nivelIdx(p) : 0;
       const k = `${colorPunto(p, o)}|${nv}`;
@@ -591,6 +608,14 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
       ctx.fillStyle = color;
       ctx.fill();
     }
+    // tamaño según un recurso: círculos de uno en uno, de mayor a menor
+    if (prep.valorPunto) for (const p of prep.puntos) {
+      if (claveSel.has(p.CLUES)) continue;
+      const [x, y] = pr(p.LONGITUD, p.LATITUD);
+      ctx.beginPath(); ctx.arc(x, y, radioPunto(p), 0, Math.PI * 2);
+      ctx.fillStyle = colorPunto(p, o); ctx.fill();
+      if (o.puntos.contorno) { ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 0.14 * u; ctx.stroke(); }
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -605,7 +630,7 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   const dentroMapa = (c) => c[0] >= R.x && c[2] <= R.x + R.w && c[1] >= R.y && c[3] <= R.y + R.h;
   if (o.puntos.ver) {
     const rp = tamPuntos(o, prep.puntos.length) * u * 0.11 + 0.15 * u;
-    for (const p of prep.puntos) { const [x, y] = pr(p.LONGITUD, p.LATITUD); ocupado.push([x - rp, y - rp, x + rp, y + rp]); }
+    for (const p of prep.puntos) { const [x, y] = pr(p.LONGITUD, p.LATITUD), rr = prep.valorPunto ? radioPunto(p) + 0.15 * u : rp; ocupado.push([x - rr, y - rr, x + rr, y + rr]); }
   }
   const rsSel = Math.max(1.7 * u, tamPuntos(o, prep.puntos.length) * u * 0.24) * (o.tamSel || 1) * (o.etiquetaSel === "numero" ? 1 : 0.8);
   for (const p of seleccion) { if (p.LATITUD == null) continue; const [x, y] = pr(p.LONGITUD, p.LATITUD); ocupado.push([x - rsSel, y - rsSel, x + rsSel, y + rsSel]); }
@@ -1069,7 +1094,7 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
   const secciones = seccionesLeyenda(g, o, prep, true);
   const fl = 2 * u, paso = 3.1 * u * ESC_T, cuadro = 2.3 * u * Math.min(ESC_T, 1.2);
   // ¿cabe todo en una columna? si no, las secciones largas usan las columnas disponibles
-  const altoSec = (s, c) => fl * 1.4 * ESC_T + 0.4 * u + Math.ceil(s.items.length / c) * paso + 1.6 * u;
+  const altoSec = (s, c) => fl * 1.4 * ESC_T + 0.4 * u + (s.tamanos ? Math.max(paso, s.tamanos[0].r * 2 * u) : Math.ceil(s.items.length / c) * paso) + 1.6 * u;
   const unaCol = secciones.reduce((t, s) => t + altoSec(s, 1), 0) <= limiteLeyenda - y;
   let completo = true;
   for (const s of secciones) {
@@ -1079,6 +1104,20 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
     ctx.textBaseline = "top";
     for (const l of envolver(ctx, s.titulo, colL.w)) { ctx.fillText(l, colL.x, y); y += fl * 1.4 * ESC_T; }
     y += 0.4 * u;
+    if (s.tamanos) { // círculos a la misma escala que en el mapa, de mayor a menor
+      const alto = Math.max(paso, s.tamanos[0].r * 2 * u);
+      let x = colL.x;
+      ctx.font = fuente(fl, 400); ctx.textBaseline = "middle"; ctx.textAlign = "left";
+      for (const t of s.tamanos) {
+        const r = t.r * u;
+        ctx.beginPath(); ctx.arc(x + r, y + alto / 2, r, 0, Math.PI * 2); ctx.fillStyle = "#9ca3af"; ctx.fill();
+        ctx.fillStyle = "#1f2937"; ctx.fillText(t.texto, x + 2 * r + 0.7 * u, y + alto / 2);
+        x += 2 * r + ctx.measureText(t.texto).width + 2.4 * u;
+      }
+      ctx.textBaseline = "top";
+      y += alto + 1.6 * u;
+      continue;
+    }
     const filas = Math.max(1, Math.floor((limiteLeyenda - y - cuadro) / paso) + 1); // la última fila termina antes del límite
     const cols = Math.min(maxCols, Math.max(unaCol || s.items.length <= 3 ? 1 : maxCols, Math.ceil(s.items.length / filas)));
     const cabe = filas * cols;
@@ -1257,7 +1296,7 @@ export function seccionesLeyenda(g, o, prep, conTextos = false) {
         items: ["PRIMER NIVEL", "SEGUNDO NIVEL", "TERCER NIVEL"]
           .map((nv, i) => ({ nv, i, c: prep.puntos.filter((p) => p["NIVEL ATENCION"] === nv).length }))
           .filter((x) => x.c)
-          .map(({ nv, i, c }) => ({ color: NIVEL_COLOR[nv], forma: o.puntos.formas ? i : 0, texto: `${titleCase(nv)} (${fmtN(c)})` })),
+          .map(({ nv, i, c }) => ({ color: NIVEL_COLOR[nv], forma: o.puntos.formas && !prep.valorPunto ? i : 0, texto: `${titleCase(nv)} (${fmtN(c)})` })),
       });
     } else if (o.puntos.color === "institucion") {
       const cuenta = new Map();
@@ -1269,6 +1308,10 @@ export function seccionesLeyenda(g, o, prep, conTextos = false) {
     } else {
       sec.push({ titulo: "Establecimientos de salud", items: [{ color: o.puntos.colorUnico, forma: 0, texto: `Unidades en operación (${n(() => true)})` }] });
     }
+  }
+  if (o.puntos.ver && prep.valorPunto && prep.puntos.length) {
+    const m = prep.maxPunto, vs = [...new Set([m, redondo(m / 3), redondo(m / 15)])].filter((v) => v >= 1);
+    sec.push({ titulo: `${g.recPuntos.nombre} por unidad`, items: [], tamanos: vs.map((v) => ({ r: radioRecurso(o, prep, v), texto: fmtN(v) })) });
   }
   if (g.seleccion.length) {
     sec.push({
@@ -1286,29 +1329,35 @@ export function seccionesLeyenda(g, o, prep, conTextos = false) {
   return sec.map((s) => ({ ...s, titulo: tx(s.titulo), items: s.items.map((it) => ({ ...it, texto: tx(it.texto) })) }));
 }
 
+/* Radio (en unidades del lienzo) de un punto cuyo tamaño depende de un recurso: el área es proporcional a la cantidad */
+const radioRecurso = (o, prep, v) => Math.max(0.28, tamPuntos(o, prep.puntos.length, prep) * 0.24 * Math.sqrt(v / prep.maxPunto));
+const redondo = (x) => { const p = 10 ** Math.floor(Math.log10(x)), k = x / p; return (k >= 5 ? 5 : k >= 2 ? 2 : 1) * p; };
 /* Tamaño de los puntos: el elegido o, en automático, mayor cuanto menos unidades hay */
-export const tamPuntos = (o, n) => o.puntos.tam ?? (n > 15000 ? 1.5 : n > 5000 ? 2.5 : n > 1500 ? 3 : n > 300 ? 4.5 : n > 60 ? 6 : 8);
+export const tamPuntos = (o, n, prep) => o.puntos.tam ?? (prep?.valorPunto ? (n > 600 ? 8 : n > 150 ? 11 : 13) : null) ?? (n > 15000 ? 1.5 : n > 5000 ? 2.5 : n > 1500 ? 3 : n > 300 ? 4.5 : n > 60 ? 6 : 8);
 
 function notasTexto(g, o, prep) {
   const out = [], conTasa = o.municipios === "concentracion" && !!g.tasa;
+  const recursos = (o.municipios === "concentracion" && g.med?.rec) || prep.valorPunto;
   const ents = [...new Set(prep.munsEstudio.map((f) => nomEnt(f.properties.ent)))].sort((a, b) => a.localeCompare(b, "es"));
   const nMun = `${fmtN(prep.munsEstudio.length)} municipio${prep.munsEstudio.length === 1 ? "" : "s"}`;
   out.push([`Área de estudio: ${prep.nacional ? "República Mexicana" : `${ents.length === 1 ? ents[0] : `${ents.length} entidades`} · ${nMun}`}`, true]);
-  out.push([`Establecimientos mostrados: ${fmtN(prep.puntos.length)}${g.unidades.length > prep.puntos.length && !o.soloSeleccion ? ` (${fmtN(g.unidades.length - prep.puntos.length)} sin ubicación confiable)` : ""}`, false]);
+  const sinUbic = g.unidades.filter((x) => x.LATITUD == null).length;
+  out.push([`Establecimientos mostrados: ${fmtN(prep.puntos.length)}${o.soloSeleccion ? "" : prep.valorPunto ? ` con ${g.recPuntos.id === "enf" ? "personal de enfermería" : g.recPuntos.varios}, de ${fmtN(g.unidades.length)}` : sinUbic ? ` (${fmtN(sinUbic)} sin ubicación confiable)` : ""}`, false]);
   const otroMun = prep.puntos.filter((u) => u._calidad === 1).length;
   if (otroMun && (o.puntos.ver || o.cobertura?.ver)) out.push([`${otroMun === 1 ? "1 unidad tiene" : `${fmtN(otroMun)} unidades tienen`} su coordenada en un municipio distinto al registrado.`, false]);
   const aprox = conTasa ? prep.munsEstudio.filter((f) => prep.conteo.get(f.properties.key) && g.tasa.aprox.has(f.properties.key)).length : 0;
   if (conTasa && (g.tasa.hospitales || g.tasa.der)) out.push([g.tasa.hospitales ? "Hospitales: establecimientos registrados como «de hospitalización»." : "Derechohabientes: personas que declararon estar afiliadas a la institución.", false]);
   const programa = conTasa ? g.unidades.filter(g.tasa.programa).length : 0;
-  if (programa) out.push([`La tasa no cuenta ${fmtN(programa)} unidad${programa === 1 ? "" : "es"} del programa IMSS-Bienestar, que atiende sobre todo a personas sin seguridad social.`, false]);
+  if (programa) out.push([`La tasa no cuenta ${fmtN(programa)} ${programa === 1 ? "unidad" : "unidades"} rurales, brigadas y móviles del IMSS (antes programa IMSS-Bienestar), que atienden sobre todo a personas sin seguridad social.`, false]);
   if (conTasa && g.tasa.der?.id === "issste") out.push(["Los derechohabientes incluyen a los de institutos estatales de seguridad social (por ejemplo, ISSEMYM).", false]);
+  if (recursos) out.push([`Recursos al cierre de 2025: solo los reportan las instituciones públicas (${fmtN(g.unidades.filter((x) => filaDe(x) !== undefined).length)} de las ${fmtN(g.unidades.length)} unidades del mapa).`, false]);
   if (aprox) out.push([`En ${fmtN(aprox)} municipio${aprox === 1 ? "" : "s"}, ${g.tasa?.der ? "el número de derechohabientes" : "la población"} es una estimación de menor precisión (CV de 15% o más).`, false]);
   if (!prep.nacional && ents.length > 1 && ents.length <= 12) out.push([`Entidades: ${ents.join(", ")}`, false]);
   if (g.filtrosTexto) out.push([`Filtros: ${g.filtrosTexto}`, false]);
   if (o.notas) out.push([o.notas, false]);
   const ne = `${viasVisibles(g, o, aplicarVista(prep.bbox, o.vista), prep.nacional).length || (o.ref?.casetas && g.casetas) ? "; INEGI, SICT e IMT, Red Nacional de Caminos 2026" : ""}${o.ref?.agua ? "; Natural Earth (ríos y lagos)" : ""}${o.elementos.paises !== false && g.paises ? "; © colaboradores de OpenStreetMap (países vecinos)" : ""}`;
   if (prep.saludComp && o.det.salud === "comparar") out.push([`Comparación: servicios de salud del Marco Geoestadístico contra unidades CLUES del filtro, a ${o.det.radio || 300} m en línea recta.`, false]);
-  out.push([`Fuente: DGIS, Catálogo CLUES (corte ${g.corte}); INEGI, Marco Geoestadístico Integrado${conTasa ? (g.tasa.der ? " y población afiliada" : " y población") : ""}, Encuesta Intercensal 2025${ne}. SRC: EPSG:4326 – WGS 84.`, false]);
+  out.push([`Fuente: DGIS, Catálogo CLUES (corte ${g.corte})${recursos ? ", y Recursos en Salud, cierre 2025" : ""}; INEGI, Marco Geoestadístico Integrado${conTasa ? (g.tasa.der ? " y población afiliada" : " y población") : ""}, Encuesta Intercensal 2025${ne}. SRC: EPSG:4326 – WGS 84.`, false]);
   return out;
 }
 

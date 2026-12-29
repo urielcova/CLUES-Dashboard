@@ -36,6 +36,13 @@ export function titleCase(s) {
 export const uniqSorted = (arr) => [...new Set(arr)].sort((a, b) => a.localeCompare(b, "es"));
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const fold = (s = "") => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+/* Municipios que el catálogo CLUES (nov. 2026) escribe distinto del Marco Geoestadístico: nombre nuevo → nombre INEGI */
+const MUN_INEGI = {
+  "QUINTANA ROO||PLAYA DEL CARMEN": "QUINTANA ROO||SOLIDARIDAD", "CHIHUAHUA||VALLE DEL ROSARIO": "CHIHUAHUA||ROSARIO", "GUANAJUATO||SAN JOSE DE ITURBIDE": "GUANAJUATO||SAN JOSE ITURBIDE",
+  "OAXACA||MAGDALENA APAZCO": "OAXACA||MAGDALENA APASCO", "OAXACA||HEROICA CIUDAD DE MIAHUATLAN DE PORFIRIO DIAZ": "OAXACA||MIAHUATLAN DE PORFIRIO DIAZ", "YUCATAN||TIXPEUAL": "YUCATAN||TIXPEHUAL",
+};
+/* "ENTIDAD||MUNICIPIO" sin acentos y con el nombre del INEGI: para cruzar el catálogo con los límites y la población */
+export const claveLugar = (k) => { const f = fold(k); return MUN_INEGI[f] || f; };
 export const normEntidad = (s = "") => fold(s).replace(/ DE IGNACIO DE LA LLAVE| DE OCAMPO| DE ZARAGOZA/g, "").trim();
 /* Horario: grupos "1111100|08:00|16:00" (DOM..SÁB) → 7 días (lunes primero) */
 export const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];

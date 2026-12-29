@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, Database, MapPinOff, Presentation, UploadCloud } from "lucide-react";
+import { ArrowDownUp, ChevronRight, Database, MapPinOff, Presentation, UploadCloud } from "lucide-react";
 import { CALIDAD, cargarDetalles, municipiosGeo, poblacion } from "../datos";
 import { C, NivelIcono } from "../instituciones";
 import { NIVELES } from "../mapa/capaPuntos";
-import { armarTasa, grupoDerecho, necesitaDetalles, pistaDerecho } from "../tasas";
-import { fmtN, fold, nomEnt, titleCase } from "../util";
+import { GRUPOS_RECURSO, PRINCIPALES, RECURSOS, filaDe } from "../recursos";
+import { armarTasa, grupoDerecho, medida, necesitaDetalles, pistaDerecho } from "../tasas";
+import { claveLugar, fmtN, fold, nomEnt, titleCase } from "../util";
 
 const fmt1 = (x) => { if (x > 0 && x < 0.1) return x.toLocaleString("es-MX", { maximumSignificantDigits: 2 }); const d = x < 1 ? 2 : x < 100 ? 1 : 0; return x.toLocaleString("es-MX", { minimumFractionDigits: d, maximumFractionDigits: d }); }; // tasas
 const pct = (n, total) => (!total ? "0%" : n && n / total < 0.001 ? "<0.1%" : `${((n / total) * 100).toLocaleString("es-MX", { maximumFractionDigits: 1 })}%`);
 
-const Panel = ({ titulo, ayuda, extra, children }) => (
-  <section className="min-w-0 rounded-xl border border-neutral-200 bg-white p-4 sm:p-5">
+const Panel = ({ id, titulo, ayuda, extra, children }) => (
+  <section id={id} className="scroll-mt-3 min-w-0 rounded-xl border border-neutral-200 bg-white p-4 sm:p-5">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <div><h2 className="text-[15px] font-bold text-neutral-900">{titulo}</h2>{ayuda && <p className="mt-0.5 text-xs text-neutral-600">{ayuda}</p>}</div>
       {extra}
@@ -18,6 +19,17 @@ const Panel = ({ titulo, ayuda, extra, children }) => (
     {children}
   </section>
 );
+
+/* Un recurso: total, tasa y, con un lugar elegido, la del país para comparar */
+function Recurso({ t, c, grande, activa, onClick }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={activa} className={`flex min-w-0 flex-col rounded-lg border px-3 py-2.5 text-left transition-colors ${activa ? "border-guinda bg-guinda/[0.07]" : "border-neutral-200 hover:border-neutral-400"}`}>
+      <span className={`font-semibold leading-snug text-neutral-700 ${grande ? "text-[13px]" : "text-xs"}`}>{t}</span>
+      <span className={`font-bold leading-tight tabular-nums text-neutral-900 ${grande ? "mt-0.5 text-2xl" : "text-lg"}`}>{fmtN(c.n)}</span>
+      {c.tasa != null && <span className="mt-0.5 text-xs leading-snug tabular-nums text-neutral-700"><b className="text-neutral-900">{fmt1(c.tasa)}</b> {c.t.corto}{c.pais != null && <span className="block text-neutral-600">país: {fmt1(c.pais)}</span>}</span>}
+    </button>
+  );
+}
 
 /* Barra con nombre y valor a la vista; al tocarla se agrega o quita ese filtro */
 function Fila({ nombre, valor, detalle, ancho, referencia, activa, atenuada, onClick }) {
@@ -27,7 +39,7 @@ function Fila({ nombre, valor, detalle, ancho, referencia, activa, atenuada, onC
         <span className="flex items-baseline gap-3 text-[13px] leading-snug">
           <span className={`min-w-0 flex-1 ${activa ? "font-bold text-guindaDark" : "font-medium text-neutral-800"}`}>{nombre}</span>
           <span className="shrink-0 font-bold tabular-nums text-neutral-900">{valor}</span>
-          <span className="w-[5.6rem] shrink-0 text-right text-xs tabular-nums text-neutral-600">{detalle}</span>
+          <span className="w-[5.6rem] shrink-0 sm:w-28 text-right text-xs tabular-nums text-neutral-600">{detalle}</span>
         </span>
         <span className="relative mt-1 block h-2 rounded-sm bg-neutral-100" aria-hidden="true">
           <span className="absolute inset-y-0 left-0 rounded-sm" style={{ width: `${Math.max(ancho > 0 ? 0.6 : 0, ancho * 100)}%`, background: atenuada ? "#c9b3ba" : C.guinda }} />
@@ -38,7 +50,7 @@ function Fila({ nombre, valor, detalle, ancho, referencia, activa, atenuada, onC
   );
 }
 
-export function Resumen({ filtrados, sinInst, sinLugar, cuenta, cuentaNivel, ambito, corte, corteLocal, selEnt, setSelEnt, selMun, setSelMun, selInst, setSelInst, selNiv, setSelNiv, onLimpiar, onRevisar, onMapear, onCatalogo, tarjetaUbicacion }) {
+export function Resumen({ filtrados, sinInst, sinLugar, enPais, recursos, cuenta, cuentaNivel, ambito, corte, corteLocal, selEnt, setSelEnt, selMun, setSelMun, selInst, setSelInst, selNiv, setSelNiv, onLimpiar, onRevisar, onMapear, onCatalogo, tarjetaUbicacion }) {
   const total = filtrados.length;
   const alternar = (set) => (v) => set((a) => (a.includes(v) ? a.filter((x) => x !== v) : [...a, v]));
   const [pob, setPob] = useState(null);
@@ -49,7 +61,7 @@ export function Resumen({ filtrados, sinInst, sinLugar, cuenta, cuentaNivel, amb
       .then(([p, m]) => { if (!vivo) return; setPob(p); 
         // nombre → claves: los municipios homónimos (Oaxaca) comparten fila, así que se suma su población
         const claves = new Map();
-        for (const f of m.features) { const k = fold(`${f.properties.ent}||${f.properties.mun}`); claves.set(k, [...(claves.get(k) || []), f.properties.key]); }
+        for (const f of m.features) { const k = claveLugar(`${f.properties.ent}||${f.properties.mun}`); claves.set(k, [...(claves.get(k) || []), f.properties.key]); }
         setClaveDe(claves); })
       .catch(() => {}); // sin población: se muestran solo los conteos
     return () => { vivo = false; };
@@ -66,43 +78,66 @@ export function Resumen({ filtrados, sinInst, sinLugar, cuenta, cuentaNivel, amb
 
   // ¿Dónde están? Entidades; con entidades o municipios elegidos, sus municipios
   const porMun = selEnt.length > 0 || selMun.length > 0;
-  const [orden, setOrden] = useState("unidades"); // unidades | hab | der | hosp-hab | hosp-der
+  const [contar, setContar] = useState("unidades"); // unidades | hospitales | un recurso (recursos.js)
+  const [modo, setModo] = useState("total"); // total | hab | der
+  const [menos, setMenos] = useState(false); // ordenar de menos a más
   const grupo = useMemo(() => grupoDerecho(selInst), [selInst]);
-  const porTasa = orden !== "unidades" && !!pob;
-  const hospitales = orden.startsWith("hosp"), base = orden.endsWith("der") && grupo ? "derecho" : "habitantes";
-  const ordenReal = !porTasa ? "unidades" : `${hospitales ? "hosp-" : ""}${base === "derecho" ? "der" : "hab"}`;
-  const [det, setDet] = useState(null); // tipología, para separar el programa IMSS-Bienestar del IMSS
-  const pideDet = necesitaDetalles(grupo, base);
+  const porTasa = modo !== "total" && !!pob;
+  const base = modo === "der" && grupo ? "derecho" : "habitantes";
+  const m = useMemo(() => medida(contar), [contar]);
+  const [det, setDet] = useState(null); // tipología, para separar las unidades rurales del IMSS
+  const pideDet = grupo?.id === "imss" && (necesitaDetalles(grupo, base) || !!recursos);
   useEffect(() => {
     if (!pideDet) return;
     let vivo = true;
-    cargarDetalles().then((d) => vivo && setDet(d)).catch(() => vivo && setOrden("unidades"));
+    cargarDetalles().then((d) => vivo && setDet(d)).catch(() => vivo && setModo("total"));
     return () => { vivo = false; };
   }, [pideDet, corte]);
-  const tasa = useMemo(() => armarTasa({ pob, grupo, base, hospitales, det }), [pob, grupo, base, hospitales, det]);
+  const tasa = useMemo(() => armarTasa({ pob, grupo, base, contar, det }), [pob, grupo, base, contar, det, recursos]); // eslint-disable-line react-hooks/exhaustive-deps
   const [todosLug, setTodosLug] = useState(false);
-  useEffect(() => setTodosLug(false), [porMun]);
+  useEffect(() => setTodosLug(false), [porMun, contar]);
   const lugares = useMemo(() => {
-    const m = new Map();
+    const por = new Map();
     for (const u of sinLugar) {
       const k = porMun ? `${u.ENTIDAD}||${u.MUNICIPIO}` : u.ENTIDAD;
-      const x = m.get(k) || [0, 0]; // unidades del filtro, unidades que cuentan para la tasa
-      x[0]++; if (tasa?.cuenta(u)) x[1]++;
-      m.set(k, x);
+      const x = por.get(k) || [0, 0, 0], v = m.valor(u); // total, lo que cuenta para la tasa, unidades con dato
+      if (v !== null) { x[0] += v; x[1] += tasa ? tasa.valor(u) || 0 : 0; x[2]++; }
+      por.set(k, x);
     }
-    return [...m].map(([k, [n, nt]]) => {
-      const h = !tasa ? null : porMun ? (claveDe?.get(fold(k)) || []).reduce((s, c) => s + (tasa.mun.get(c) || 0), 0) : tasa.ent.get(fold(k));
-      const aprox = porMun && !!tasa && (claveDe?.get(fold(k)) || []).some((c) => tasa.aprox.has(c));
-      return { k, n, nt, aprox: aprox && nt > 0, tasa: !tasa ? null : !nt ? 0 : h ? (nt / h) * tasa.por : null };
+    return [...por].map(([k, [n, nt, con]]) => {
+      const claves = porMun ? claveDe?.get(claveLugar(k)) || [] : [];
+      const h = !tasa ? null : porMun ? claves.reduce((s, c) => s + (tasa.mun.get(c) || 0), 0) : tasa.ent.get(fold(k));
+      const aprox = porMun && !!tasa && claves.some((c) => tasa.aprox.has(c));
+      return { k, n: con ? n : null, nt, aprox: aprox && nt > 0, tasa: !tasa || !con ? null : !nt ? 0 : h ? (nt / h) * tasa.por : null };
     });
-  }, [sinLugar, porMun, tasa, claveDe]);
-  const listaLug = useMemo(() => [...lugares].sort((a, b) => (porTasa ? (b.tasa ?? -1) - (a.tasa ?? -1) : b.n - a.n) || a.k.localeCompare(b.k, "es")), [lugares, porTasa]);
-  const maxLug = Math.max(1e-9, ...listaLug.map((x) => (porTasa ? x.tasa || 0 : x.n)));
+  }, [sinLugar, porMun, tasa, m, claveDe, recursos]); // eslint-disable-line react-hooks/exhaustive-deps
+  const valorDeLugar = (x) => (porTasa ? x.tasa : x.n);
+  const listaLug = useMemo(() => [...lugares].sort((a, b) => {
+    const va = valorDeLugar(a), vb = valorDeLugar(b);
+    if (va == null || vb == null) return (va == null) - (vb == null) || a.k.localeCompare(b.k, "es"); // sin dato, al final
+    return (menos ? va - vb : vb - va) || a.k.localeCompare(b.k, "es");
+  }), [lugares, porTasa, menos]); // eslint-disable-line react-hooks/exhaustive-deps
+  const maxLug = Math.max(1e-9, ...listaLug.map((x) => valorDeLugar(x) || 0));
   const selLug = porMun ? selMun : selEnt;
   const lugVis = todosLug ? listaLug : listaLug.filter((x, i) => i < 10 || selLug.includes(x.k));
   // Referencia: tasa de todas las entidades juntas, con los mismos filtros (solo al comparar entidades)
   const media = porTasa && !porMun && tasa ? (lugares.reduce((s, x) => s + x.nt, 0) / tasa.total) * tasa.por : null;
-  const programa = porTasa && tasa?.der?.id === "imss" ? lugares.reduce((s, x) => s + x.n, 0) - sinLugar.filter((u) => !tasa.programa(u)).length : 0;
+  const programa = porTasa && tasa?.der?.id === "imss" ? sinLugar.filter(tasa.programa).length : 0;
+
+  // Con qué cuentan: total, tasa y la misma tasa en todo el país (con los demás filtros iguales)
+  const conRec = useMemo(() => (recursos ? filtrados.reduce((n, u) => n + (filaDe(u) !== undefined), 0) : 0), [filtrados, recursos]);
+  const cifras = useMemo(() => {
+    if (!recursos || !conRec) return null;
+    const baseR = grupo && (grupo.id !== "imss" || det) ? "derecho" : "habitantes";
+    return new Map(RECURSOS.map(({ id }) => {
+      const med = medida(id), t = armarTasa({ pob, grupo, base: baseR, contar: id, det });
+      const suma = (us) => us.reduce((s, u) => s + (t ? t.valor(u) : 0), 0);
+      const n = filtrados.reduce((s, u) => s + med.valor(u), 0);
+      const personas = !t ? 0 : selMun.length ? selMun.reduce((s, k) => s + (claveDe?.get(claveLugar(k)) || []).reduce((q, c) => q + (t.mun.get(c) || 0), 0), 0) : selEnt.length ? selEnt.reduce((s, e) => s + (t.ent.get(fold(e)) || 0), 0) : t.total;
+      return [id, { n, t, tasa: personas ? (suma(filtrados) / personas) * t.por : null, pais: t && porMun ? (suma(enPais) / t.total) * t.por : null }];
+    }));
+  }, [filtrados, enPais, recursos, conRec, pob, grupo, det, claveDe]); // eslint-disable-line react-hooks/exhaustive-deps
+  const compararRec = (id) => { setContar(id); setModo((x) => (x === "total" ? (grupo ? "der" : "hab") : x)); document.getElementById("resumen-lugares")?.scrollIntoView({ block: "start", behavior: "smooth" }); };
 
   const conf = cuenta.q[0] + cuenta.q[3], rev = cuenta.q[1] + cuenta.q[2] + cuenta.q[6], sin = cuenta.q[4] + cuenta.q[5];
   const btnVer = "-ml-2 mt-2 rounded-lg px-2 py-1.5 text-[13px] font-semibold text-guinda hover:bg-guinda/5";
@@ -160,6 +195,24 @@ export function Resumen({ filtrados, sinInst, sinLugar, cuenta, cuentaNivel, amb
 
       <div className="lg:hidden">{tarjetaUbicacion}</div>
 
+      {cifras && (
+        <Panel titulo="Con qué cuentan" ayuda={`Recursos ${ambito} al cierre de 2025. Toca uno para compararlo por ${porMun ? "municipio" : "entidad"}`}>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            {PRINCIPALES.map(([id, t]) => <Recurso key={id} t={id === "camas" ? "Camas de hospital" : t} c={cifras.get(id)} grande activa={contar === id} onClick={() => compararRec(id)} />)}
+          </div>
+          <details className="group mt-3">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[13px] font-semibold text-guinda hover:underline"><ChevronRight className="transition-transform group-open:rotate-90" style={{ width: 14, height: 14 }} /> Quirófanos, ambulancias, tomógrafos y otros equipos</summary>
+            <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+              {RECURSOS.filter((x) => !PRINCIPALES.some(([id]) => id === x.id)).map((x) => <Recurso key={x.id} t={x.nombre} c={cifras.get(x.id)} activa={contar === x.id} onClick={() => compararRec(x.id)} />)}
+            </div>
+          </details>
+          <p className="mt-3 text-xs leading-relaxed text-neutral-600">
+            Lo {conRec === 1 ? "reporta 1 unidad" : `reportan ${fmtN(conRec)} unidades`} de {fmtN(total)}{conRec < total ? "; las privadas y la Cruz Roja no publican este dato" : ""}. Las camas son las de hospitalización; los médicos no incluyen odontólogos ni personal en formación.
+            {cifras.get("camas").t?.der && ` Las tasas son por ${cifras.get("camas").t.personas}.${cifras.get("camas").t.der.id === "imss" ? " No cuentan las unidades rurales, que atienden sobre todo a personas sin seguridad social." : ""}`}
+          </p>
+        </Panel>
+      )}
+
       {(inst.length > 0 || listaLug.length > 0) && (
         <div className="grid gap-4 xl:grid-cols-2">
           <Panel titulo="Quién las opera" ayuda="Toca una institución para ver solo sus unidades" extra={selInst.length > 0 && <button type="button" onClick={() => setSelInst([])} className="text-[13px] font-semibold text-guinda hover:underline">Quitar selección</button>}>
@@ -171,33 +224,33 @@ export function Resumen({ filtrados, sinInst, sinLugar, cuenta, cuentaNivel, amb
             {inst.length > 7 && <button type="button" onClick={() => setTodasInst((v) => !v)} aria-expanded={todasInst} className={btnVer}>{todasInst ? "Ver menos" : `Ver las ${inst.length} instituciones`}</button>}
           </Panel>
 
-          <Panel titulo={porMun ? "Dónde están, por municipio" : "Dónde están, por entidad"} ayuda={porMun ? "Toca un municipio para ver solo sus unidades" : "Toca una entidad para ver sus municipios"} extra={pob && (
-            <label className="flex w-full flex-col gap-1 text-[13px] text-neutral-700 sm:w-auto sm:flex-row sm:items-center sm:gap-2">
-              <span className="shrink-0">Comparar por</span>
-              <select value={ordenReal} onChange={(e) => setOrden(e.target.value)} className="w-full min-w-0 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 font-medium sm:w-auto text-neutral-900 sm:max-w-[19rem]">
-                <option value="unidades">Número de unidades</option>
-                <optgroup label="Unidades por 10 mil (OMS)">
-                  <option value="hab">Unidades por 10 mil habitantes</option>
-                  {grupo && <option value="der">Unidades por 10 mil derechohabientes</option>}
-                </optgroup>
-                <optgroup label="Hospitales por millón (OCDE)">
-                  <option value="hosp-hab">Hospitales por millón de habitantes</option>
-                  {grupo && <option value="hosp-der">Hospitales por millón de derechohabientes</option>}
-                </optgroup>
-              </select>
-            </label>
-          )}>
+          <Panel id="resumen-lugares" titulo={porMun ? "Dónde están, por municipio" : "Dónde están, por entidad"} ayuda={porMun ? "Toca un municipio para ver solo sus unidades" : "Toca una entidad para ver sus municipios"}>
+            {pob && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px] text-neutral-700">
+                <select value={contar} onChange={(e) => setContar(e.target.value)} aria-label="Qué comparar" className="min-w-0 max-w-full flex-1 basis-36 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 font-medium text-neutral-900">
+                  <option value="unidades">Unidades</option>
+                  <option value="hospitales">Hospitales</option>
+                  {recursos && GRUPOS_RECURSO.map((g) => <optgroup key={g} label={g}>{RECURSOS.filter((x) => x.grupo === g).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</optgroup>)}
+                </select>
+                <select value={modo === "der" && !grupo ? "hab" : modo} onChange={(e) => setModo(e.target.value)} aria-label="Cómo comparar" className="min-w-0 max-w-full flex-1 basis-36 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 font-medium text-neutral-900">
+                  <option value="total">Número total</option>
+                  <option value="hab">Según sus habitantes</option>
+                  {grupo && <option value="der">Según sus derechohabientes</option>}
+                </select>
+                <button type="button" onClick={() => setMenos((v) => !v)} className="flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-300 px-2.5 py-1.5 font-medium text-neutral-900 hover:border-neutral-500"><ArrowDownUp style={{ width: 14, height: 14 }} className="text-guinda" /> {menos ? "Menos primero" : "Más primero"}</button>
+              </div>
+            )}
             <ul className="-mx-2 space-y-0.5">
               {lugVis.map((x) => {
-                const [e, m] = x.k.split("||");
-                const v = porTasa ? x.tasa || 0 : x.n;
+                const [e, mun] = x.k.split("||");
+                const v = valorDeLugar(x) || 0, tasaTx = x.tasa == null ? "sin dato" : `${x.aprox ? "≈" : ""}${fmt1(x.tasa)}`;
                 return (
-                  <Fila key={x.k} nombre={m ? `${titleCase(m)}${selEnt.length === 1 ? "" : `, ${nomEnt(e)}`}` : nomEnt(e)}
-                    valor={porTasa ? (x.tasa == null ? "Sin dato" : `${x.aprox ? "≈" : ""}${fmt1(x.tasa)}`) : fmtN(x.n)}
-                    detalle={porTasa ? `${fmtN(x.nt)} ${hospitales ? "hosp." : "unid."}` : !tasa ? "" : x.tasa == null ? "sin dato" : `${x.aprox ? "≈" : ""}${fmt1(x.tasa)} por 10 mil`}
+                  <Fila key={x.k} nombre={mun ? `${titleCase(mun)}${selEnt.length === 1 ? "" : `, ${nomEnt(e)}`}` : nomEnt(e)}
+                    valor={x.n == null ? "No reporta" : porTasa ? tasaTx : fmtN(x.n)}
+                    detalle={x.n == null ? "" : porTasa ? `${fmtN(x.nt)}${m.rec ? "" : m.id === "hospitales" ? " hosp." : " unid."}` : !tasa ? "" : x.tasa == null ? tasaTx : `${tasaTx} ${tasa.corto}`}
                     ancho={v / maxLug} referencia={media != null ? media / maxLug : null}
                     activa={selLug.includes(x.k)} atenuada={selLug.length > 0 && !selLug.includes(x.k) && porMun && selMun.length > 0}
-                    onClick={() => (m ? alternar(setSelMun)(x.k) : alternar(setSelEnt)(e))} />
+                    onClick={() => (mun ? alternar(setSelMun)(x.k) : alternar(setSelEnt)(e))} />
                 );
               })}
             </ul>
@@ -206,7 +259,7 @@ export function Resumen({ filtrados, sinInst, sinLugar, cuenta, cuentaNivel, amb
             </div>
             {pob && <p className="mt-2 text-xs leading-relaxed text-neutral-600">
               {media != null && <>La línea oscura marca el promedio nacional: {fmt1(media)}. </>}
-              {tasa ? `${tasa.que} del filtro ${tasa.unidad}, con datos de la Encuesta Intercensal 2025 (INEGI).` : "Calculando la tasa…"}{lugVis.some((x) => x.aprox) && " ≈ indica una estimación de menor precisión."}{porTasa && porMun && " En municipios con poca población, una sola unidad eleva mucho la tasa."}
+              {tasa ? `${tasa.que} ${tasa.unidad}, con la población de la Encuesta Intercensal 2025 (INEGI)${m.rec ? " y los recursos al cierre de 2025" : ""}.` : "Calculando la tasa…"}{lugVis.some((x) => x.aprox) && " ≈ indica una estimación de menor precisión."}{porTasa && porMun && (m.rec ? " Un hospital atiende también a los municipios vecinos: una tasa baja no siempre es falta de atención." : " En municipios con poca población, una sola unidad eleva mucho la tasa.")}
               {porTasa && tasa?.der && <> {tasa.der.aviso}{programa > 0 && ` Aquí son ${fmtN(programa)}.`}</>}
               {porTasa && !grupo && selInst.length > 0 && <> {pistaDerecho(selInst)}</>}
             </p>}

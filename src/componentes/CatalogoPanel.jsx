@@ -27,8 +27,9 @@ export function CatalogoPanel({ catalogo, data, onAplicar, onVolverPublicado, on
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; workerRef.current?.terminate(); };
+    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
   }, [onClose, estado]);
+  useEffect(() => () => workerRef.current?.terminate(), []); // solo al cerrar: el tablero puede redibujarse mientras se lee el archivo
 
   const actual = useMemo(() => {
     const q = [0, 0, 0, 0, 0, 0, 0], nv = [0, 0, 0];
@@ -58,7 +59,7 @@ export function CatalogoPanel({ catalogo, data, onAplicar, onVolverPublicado, on
         else if (m.tipo === "error") { setEstado("error"); setError(m.texto); w.terminate(); }
         else if (m.tipo === "listo") { setRes({ ...m, segundos: Math.round((Date.now() - t0.current) / 1000) }); setEstado("revision"); setTab(m.reporte.cambios.length ? "cambios" : m.reporte.altas.length ? "altas" : "bajas"); w.terminate(); }
       };
-      w.onerror = (e) => { setEstado("error"); setError(`No fue posible procesar el archivo (${e.message || "error del lector de Excel"}). Si estás sin internet en la versión de Claude, vuelve a intentarlo con conexión.`); };
+      w.onerror = (e) => { setEstado("error"); setError(`No fue posible procesar el archivo (${e.message || "error del lector de Excel"}). Actualiza tu navegador o inténtalo desde una computadora.`); };
       w.postMessage({ buf, nombre: file.name, geo, entNombres: ENT_NOMBRES, actual: actualMin }, [buf]);
     } catch (e) {
       setEstado("error");

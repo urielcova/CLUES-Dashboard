@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X, AlertTriangle, MapPinOff, ChevronDown, ChevronRight } from "lucide-react";
 import { CALIDAD } from "../datos";
+import { LineaRecursos } from "./Recursos";
 import { C, InstBadge, InstChip, NivelIcono } from "../instituciones";
 import { esc, fmtKm, fmtN, fold, nomEnt, titleCase } from "../util";
 
@@ -121,6 +122,7 @@ export function UnidadCard({ u, activa, distancia, onClick }) {
         <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-neutral-600">
           <span>{titleCase(u.MUNICIPIO)}, {nomEnt(u.ENTIDAD)}</span> <span className="inline-flex items-center gap-1 font-medium text-neutral-700"><NivelIcono nivel={u["NIVEL ATENCION"]} size={11} />{titleCase(u["NIVEL ATENCION"])}</span>
         </span>
+        <LineaRecursos u={u} />
         {(u._calidad === 1 || u._calidad === 2 || u._calidad === 6) && (
           <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold" style={{ color: CALIDAD[u._calidad].c }}>
             <AlertTriangle style={{ width: 12, height: 12 }} /> Ubicación por revisar: {CALIDAD[u._calidad].t.toLowerCase()}
