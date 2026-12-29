@@ -33,8 +33,8 @@ const leafletDir = dirname(require.resolve("leaflet/package.json"));
 const css = leer("dist", "tw.css") + readFileSync(join(leafletDir, "dist", "leaflet.css"), "utf8");
 
 // Créditos: src/creditos.json (pie de página, app.js e index.html)
-const { autores, sitio } = JSON.parse(leer("src", "creditos.json"));
-const creditos = `Dashboard CLUES MX · ${sitio} · Creado por ${autores.map((a) => `${a.nombre} (${a.rol})`).join(" y ")}`;
+const { autores, sitio, licencia } = JSON.parse(leer("src", "creditos.json"));
+const creditos = `Dashboard CLUES MX · ${sitio} · Creado por ${autores.map((a) => `${a.nombre} (${[a.cuenta, a.rol].filter(Boolean).join("; ")})`).join(" y ")} · Licencia ${licencia.nombre}: ${licencia.url}`;
 
 // 2) Código: esbuild empaqueta src/main.jsx. Módulos especiales:
 //    "virtual:tailwind" → CSS anterior (texto) · src/catalogo.worker.js → texto (se ejecuta como Web Worker)

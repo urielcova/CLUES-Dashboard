@@ -956,7 +956,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             Fuentes: Secretaría de Salud (DGIS), catálogo CLUES, <span className="font-medium">{catalogo.archivo}</span>, y Recursos en Salud, cierre 2025. Incluye las {fmtN(data.length)} unidades con estatus “En operación” y nivel de atención primero, segundo o tercero.
             Distancias calculadas con la fórmula de Haversine (línea recta, radio terrestre 6,371 km).
             <span className="mt-2 block">
-              Creado por {CREDITOS.autores.map((a, i) => <span key={a.nombre}>{i > 0 && " y "}<a href={a.url} target="_blank" rel="noopener noreferrer" title={a.rol} className="font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-2 hover:text-guinda">{a.nombre}</a></span>)}, {CREDITOS.desde}.
+              Creado por {CREDITOS.autores.map((a, i) => <span key={a.nombre}>{i > 0 && " y "}<a href={a.url} target="_blank" rel="noopener noreferrer" title={a.rol} className="font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-2 hover:text-guinda">{a.nombre}</a>{a.cuenta && ` (${a.cuenta})`}</span>)}, {CREDITOS.desde}. <a href={CREDITOS.licencia.url} target="_blank" rel="noopener noreferrer" title={CREDITOS.licencia.nombre} className="underline decoration-neutral-300 underline-offset-2 hover:text-guinda">Licencia de uso no comercial</a>.
             </span>
           </footer>
         </main>

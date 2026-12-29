@@ -98,4 +98,14 @@ Las medidas se definen con la **población total**, que es la que sirve para com
 - © colaboradores de OpenStreetMap, licencia ODbL (mapa de calles y países vecinos; estos últimos vía [geo-maps](https://github.com/simonepri/geo-maps)).
 
 ## Créditos
-Creado por [urielcova](https://github.com/urielcova) (idea, dirección y revisión) y [Claude](https://claude.com/claude-code) (diseño y programación, inteligencia artificial de Anthropic). Los nombres del pie de página, `app.js` e `index.html` salen de `src/creditos.json`.
+Creado por [Urielcovaa](https://github.com/urielcova) (idea, dirección y revisión) y [Claude](https://claude.com/claude-code) (diseño y programación, inteligencia artificial de Anthropic). Los nombres del pie de página, `app.js` e `index.html` salen de `src/creditos.json`.
+
+## Licencia
+El código se publica con la licencia [PolyForm Noncommercial 1.0.0](LICENSE). Este resumen es solo una guía; lo que vale es el texto de la licencia.
+
+- **Se puede** usar, copiar, modificar y compartir con fines no comerciales. Incluye el uso por instituciones de gobierno, de salud pública, educativas y de investigación pública, y por organizaciones de beneficencia.
+- **Al compartirlo**, con o sin cambios, hay que incluir la licencia (o su liga) y las líneas «Required Notice» con el nombre del autor.
+- **No se puede** usar con fines comerciales sin permiso. Para pedirlo, abre un [issue](https://github.com/urielcova/CLUES-Dashboard/issues).
+- **Los mapas y tablas que descargues** se pueden usar en presentaciones, informes y publicaciones, citando las fuentes que aparecen en ellos.
+
+La licencia no cubre lo que pertenece a otros: los datos de `datos/` conservan los términos de sus fuentes (DGIS, INEGI, SICT, IMT, Natural Earth y OpenStreetMap, ODbL); los nombres y logotipos son de sus instituciones y se usan solo para identificarlas; y React, Leaflet y Lucide conservan sus propias licencias (MIT, BSD-2-Clause e ISC). Este tablero no es una publicación oficial de esas instituciones.
