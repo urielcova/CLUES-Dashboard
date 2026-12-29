@@ -1,7 +1,8 @@
 /* Pestaña «Mapear»: compone un mapa listo para diapositivas con los filtros activos
    y lo descarga como PNG (alta resolución) o SVG (vector editable). */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, Copy, Download, ImageDown, Images, Layers, Loader2, MapPinned, Maximize, Minus, Palette, Plus, Search, Trash2, Upload, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowUp, ChevronDown, Copy, Download, ImageDown, Images, Layers, Loader2, MapPinned, Maximize, Minus, Palette, Plus, Search, Trash2, Upload, X, ZoomIn } from "lucide-react";
 import { C } from "../instituciones";
 import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, cargarDetalles, claveDeUnidad, entidadesGeo, marcoAgeb, marcoEntidad, marcoLocalidades, marcoMunDetalle, marcoRurales, municipiosGeo, paisesGeo, poblacion, rncCasetas, rncEntidad, rncNacional } from "../datos";
 import { GRUPOS_RECURSO, RECURSOS, recursoDe, recursoPorId } from "../recursos";
@@ -11,6 +12,7 @@ import { FORMATOS, FUENTES, componer, tamPuntos, fuentePorId, preparar, seccione
 import { crearZip } from "./zip";
 import { METODOS } from "./clasificar";
 import { GRUPOS_PALETA, PALETAS_CATEGORICAS, PALETAS_SECUENCIALES, rampa } from "./paletas";
+import { VistaGrande } from "./VistaGrande";
 import { SvgCtx } from "./svgCtx";
 import { BotonPaleta, Colores, Deslizador, Etq, Interruptor, Nota, Opciones, OpcionesLista, Seccion, inputCls } from "./controles";
 
@@ -331,6 +333,8 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
     });
     return () => cancelAnimationFrame(id);
   }, [activa, g, prep, opc, cssW, cssH, formato, fuentesV]);
+
+  const [grande, setGrande] = useState(false); // vista previa a pantalla completa
 
   // Exportación
   const [escala, setEscala] = useState(2);
@@ -969,18 +973,23 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
             <div className="grid h-52 place-items-center text-sm text-neutral-600"><span className="flex items-center gap-2"><Loader2 className="animate-spin" style={{ width: 16, height: 16 }} /> Preparando el mapa…</span></div>
           )}
         </div>
-        <div className="mt-2 flex items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <div className="flex items-center rounded-lg border border-neutral-300 bg-white">
             <button type="button" aria-label="Acercar" disabled={!listo} onClick={() => zoom(1.25)} className="grid h-9 w-9 place-items-center rounded-l-lg text-guinda hover:bg-guinda/5"><Plus style={{ width: 16, height: 16 }} /></button>
             <button type="button" aria-label="Alejar" disabled={!listo} onClick={() => zoom(1 / 1.25)} className="grid h-9 w-9 place-items-center border-l border-neutral-200 text-guinda hover:bg-guinda/5"><Minus style={{ width: 16, height: 16 }} /></button>
             <button type="button" aria-label="Encuadre automático" title="Encuadre automático" disabled={!vista} onClick={() => setVista(null)} className="flex h-9 items-center gap-1.5 rounded-r-lg border-l border-neutral-200 px-2.5 text-xs font-semibold text-guinda hover:bg-guinda/5 disabled:text-neutral-400"><Maximize style={{ width: 14, height: 14 }} /> <span className="hidden sm:inline xl:hidden 2xl:inline">Encuadre automático</span></button>
           </div>
-          <p role="status" className="min-w-0 flex-1 text-xs leading-tight text-neutral-600">{estado ? <b className="font-semibold text-guinda">{estado}</b> : <span className="hidden min-[340px]:inline">{fmtN(filtrados.length)} unidades</span>}</p>
-          <button type="button" disabled={!listo} onClick={copiar} className={`${btnSec} hidden h-9 py-0 md:flex`}><Copy style={{ width: 15, height: 15 }} /> Copiar</button>
+          <button type="button" disabled={!listo} onClick={() => setGrande(true)} aria-label="Ver en grande" title="Ver la lámina en grande antes de descargarla" className={`${btnSec} h-9 px-2.5 py-0`}><ZoomIn style={{ width: 16, height: 16 }} /> <span className="hidden min-[375px]:inline sm:hidden">Ampliar</span><span className="hidden sm:inline">Ver en grande</span></button>
+          <p role="status" className={estado ? "order-last w-full text-xs font-semibold leading-tight text-guinda" : "sr-only"}>{estado}</p>
+          <button type="button" disabled={!listo} onClick={copiar} className={`${btnSec} ml-auto hidden h-9 py-0 md:flex`}><Copy style={{ width: 15, height: 15 }} /> Copiar</button>
           <button type="button" disabled={!listo} onClick={descargarSvg} className={`${btnSec} hidden h-9 py-0 md:flex`}><Download style={{ width: 15, height: 15 }} /> SVG</button>
-          <button type="button" disabled={!listo} onClick={descargarPng} className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-guinda px-3 text-sm font-bold text-white hover:bg-guindaDark disabled:opacity-40"><ImageDown style={{ width: 15, height: 15 }} /> Descargar PNG</button>
+          <button type="button" disabled={!listo} onClick={descargarPng} className="ml-auto md:ml-0 flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-guinda px-3 text-sm font-bold text-white hover:bg-guindaDark disabled:opacity-40"><ImageDown style={{ width: 15, height: 15 }} /> Descargar PNG</button>
         </div>
       </div>
+      {grande && listo && createPortal(
+        <VistaGrande formato={formato} escala={escala} g={g} opc={opc} prep={prep} fuentesV={fuentesV} estado={estado} onDescargar={descargarPng} onClose={() => setGrande(false)} />,
+        document.querySelector(".clues-root") || document.body
+      )}
     </div>
   );
 }

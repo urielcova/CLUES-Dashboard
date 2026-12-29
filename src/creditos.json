@@ -1,0 +1,8 @@
+{
+  "sitio": "https://urielcova.github.io/CLUES-Dashboard/",
+  "desde": 2026,
+  "autores": [
+    { "nombre": "urielcova", "rol": "idea, dirección y revisión", "url": "https://github.com/urielcova" },
+    { "nombre": "Claude", "rol": "diseño y programación, inteligencia artificial de Anthropic", "url": "https://claude.com/claude-code" }
+  ]
+}

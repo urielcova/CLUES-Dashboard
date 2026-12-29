@@ -4,6 +4,7 @@
 //   src/main.jsx             punto de entrada (App.jsx, Dashboard.jsx, mapa/, componentes/, ...)
 //   src/catalogo.worker.js   procesador de catálogos nuevos (Web Worker)
 //   src/logos.json           logotipos institucionales (data URI)
+//   src/creditos.json        autores (pie de página, app.js e index.html)
 //   src/estilos.css          entrada de Tailwind (tailwind.config.js)
 //   src/index.template.html  cargador de GitHub Pages
 //   datos/*.gz               datos comprimidos (gzip binario)
@@ -31,6 +32,10 @@ execFileSync(bin("tailwindcss"), ["-c", "tailwind.config.js", "-i", "src/estilos
 const leafletDir = dirname(require.resolve("leaflet/package.json"));
 const css = leer("dist", "tw.css") + readFileSync(join(leafletDir, "dist", "leaflet.css"), "utf8");
 
+// Créditos: src/creditos.json (pie de página, app.js e index.html)
+const { autores, sitio } = JSON.parse(leer("src", "creditos.json"));
+const creditos = `Dashboard CLUES MX · ${sitio} · Creado por ${autores.map((a) => `${a.nombre} (${a.rol})`).join(" y ")}`;
+
 // 2) Código: esbuild empaqueta src/main.jsx. Módulos especiales:
 //    "virtual:tailwind" → CSS anterior (texto) · src/catalogo.worker.js → texto (se ejecuta como Web Worker)
 const especiales = {
@@ -48,6 +53,7 @@ await esbuild.build({
   minify: true,
   format: "iife",
   jsx: "automatic",
+  banner: { js: `/*! ${creditos} */` },
   define: { "process.env.NODE_ENV": '"production"' },
   outfile: "app.js",
   logLevel: "warning",
@@ -79,7 +85,7 @@ for (const f of readdirSync(ruta("datos", "rnc", "ent")).sort()) huella.update(r
 const V = huella.digest("hex").slice(0, 10);
 const inicio = ["d-base", "d-ent", "d-mun", "d-ref"].reduce((s, id) => s + gz[id].length, 0);
 const tamJs = [Buffer.byteLength(leafletJs), Buffer.byteLength(appJs)];
-let index = leer("src", "index.template.html");
+let index = sustituir(leer("src", "index.template.html"), "__CREDITOS__", creditos);
 index = sustituir(index, "__V__", V);
 index = sustituir(index, "__TOTAL__", String(inicio + tamJs[0] + tamJs[1]));
 index = sustituir(index, "__TAM_JS__", JSON.stringify(tamJs));

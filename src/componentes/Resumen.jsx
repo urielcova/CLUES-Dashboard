@@ -4,7 +4,7 @@ import { CALIDAD, cargarDetalles, municipiosGeo, poblacion } from "../datos";
 import { C, NivelIcono } from "../instituciones";
 import { NIVELES } from "../mapa/capaPuntos";
 import { GRUPOS_RECURSO, PRINCIPALES, RECURSOS, filaDe } from "../recursos";
-import { armarTasa, grupoDerecho, medida, necesitaDetalles, pistaDerecho } from "../tasas";
+import { ESCALA, armarTasa, grupoDerecho, medida, necesitaDetalles, pistaDerecho } from "../tasas";
 import { claveLugar, fmtN, fold, nomEnt, titleCase } from "../util";
 
 const fmt1 = (x) => { if (x > 0 && x < 0.1) return x.toLocaleString("es-MX", { maximumSignificantDigits: 2 }); const d = x < 1 ? 2 : x < 100 ? 1 : 0; return x.toLocaleString("es-MX", { minimumFractionDigits: d, maximumFractionDigits: d }); }; // tasas
@@ -26,7 +26,7 @@ function Recurso({ t, c, grande, activa, onClick }) {
     <button type="button" onClick={onClick} aria-pressed={activa} className={`flex min-w-0 flex-col rounded-lg border px-3 py-2.5 text-left transition-colors ${activa ? "border-guinda bg-guinda/[0.07]" : "border-neutral-200 hover:border-neutral-400"}`}>
       <span className={`font-semibold leading-snug text-neutral-700 ${grande ? "text-[13px]" : "text-xs"}`}>{t}</span>
       <span className={`font-bold leading-tight tabular-nums text-neutral-900 ${grande ? "mt-0.5 text-2xl" : "text-lg"}`}>{fmtN(c.n)}</span>
-      {c.tasa != null && <span className="mt-0.5 text-xs leading-snug tabular-nums text-neutral-700"><b className="text-neutral-900">{fmt1(c.tasa)}</b> {c.t.corto}{c.pais != null && <span className="block text-neutral-600">país: {fmt1(c.pais)}</span>}</span>}
+      {c.tasa != null && <span className="mt-0.5 text-xs leading-snug tabular-nums text-neutral-700"><b className="text-neutral-900">{fmt1(c.tasa)}</b> {c.t.cortoP}{c.pais != null && <span className="block text-neutral-600">país: {fmt1(c.pais)}</span>}</span>}
     </button>
   );
 }
@@ -234,11 +234,17 @@ export function Resumen({ filtrados, sinInst, sinLugar, enPais, recursos, cuenta
                 </select>
                 <select value={modo === "der" && !grupo ? "hab" : modo} onChange={(e) => setModo(e.target.value)} aria-label="Cómo comparar" className="min-w-0 max-w-full flex-1 basis-full min-[420px]:basis-48 rounded-lg border border-neutral-300 bg-white px-2 py-1.5 font-medium text-neutral-900">
                   <option value="total">Número total</option>
-                  <option value="hab">Según sus habitantes</option>
-                  {grupo && <option value="der">Según sus derechohabientes</option>}
+                  <option value="hab">{`P${ESCALA[m.por][1].slice(1)}${m.por === 1e6 ? " de" : ""} habitantes`}</option>
+                  {grupo && <option value="der">{`P${ESCALA[m.por][1].slice(1)}${m.por === 1e6 ? " de" : ""} derechohabientes`}</option>}
                 </select>
                 <button type="button" onClick={() => setMenos((v) => !v)} className="flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-300 px-2.5 py-1.5 font-medium text-neutral-900 hover:border-neutral-500"><ArrowDownUp style={{ width: 14, height: 14 }} className="text-guinda" /> {menos ? "Menos primero" : "Más primero"}</button>
               </div>
+            )}
+            {tasa && (
+              <p className="mb-1.5 flex items-end gap-3 border-b border-neutral-200 pb-1.5 text-xs leading-snug text-neutral-600">
+                <span className="min-w-0 flex-1"><b className="font-semibold text-neutral-900">{m.nombre}</b>{porTasa ? ` ${tasa.unidad}` : ", número total"}</span>
+                <span className="w-[5.6rem] shrink-0 text-right sm:w-28">{porTasa ? "Número total" : `Tasa ${tasa.cortoP}`}</span>
+              </p>
             )}
             <ul className="-mx-2 space-y-0.5">
               {lugVis.map((x) => {
@@ -247,7 +253,7 @@ export function Resumen({ filtrados, sinInst, sinLugar, enPais, recursos, cuenta
                 return (
                   <Fila key={x.k} nombre={mun ? `${titleCase(mun)}${selEnt.length === 1 ? "" : `, ${nomEnt(e)}`}` : nomEnt(e)}
                     valor={x.n == null ? "No reporta" : porTasa ? tasaTx : fmtN(x.n)}
-                    detalle={x.n == null ? "" : porTasa ? `${fmtN(x.nt)}${m.rec ? "" : m.id === "hospitales" ? " hosp." : " unid."}` : !tasa ? "" : x.tasa == null ? tasaTx : `${tasaTx} ${tasa.corto}`}
+                    detalle={x.n == null ? "" : porTasa ? `${fmtN(x.nt)}${m.rec ? "" : m.id === "hospitales" ? " hosp." : " unid."}` : !tasa ? "" : x.tasa == null ? tasaTx : tasaTx}
                     ancho={v / maxLug} referencia={media != null ? media / maxLug : null}
                     activa={selLug.includes(x.k)} atenuada={selLug.length > 0 && !selLug.includes(x.k) && porMun && selMun.length > 0}
                     onClick={() => (mun ? alternar(setSelMun)(x.k) : alternar(setSelEnt)(e))} />
