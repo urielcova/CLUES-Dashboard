@@ -1,6 +1,6 @@
 /**
  * Dashboard CLUES — Establecimientos de Salud en México (base completa)
- * Fuente: ESTABLECIMIENTO_SALUD_202609.xlsx, hoja CLUES_202609
+ * Fuente: catálogo CLUES publicado (META_PUBLICADO en datos.js) y Recursos en Salud, cierre 2025 (recursos.js)
  * Criterio: ESTATUS DE OPERACION = "EN OPERACION" y NIVEL ATENCION ∈ {PRIMER, SEGUNDO, TERCER}
  *
  * Compilación: scripts/build.mjs (inserta CSS, logos y worker). Datos: datos/*.gz.
@@ -30,7 +30,9 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const guardado = await idbGet("catalogo");
+        let guardado = await idbGet("catalogo");
+        // un catálogo guardado aquí que ya es igual o anterior al publicado no debe ocultar el nuevo
+        if (guardado?.meta?.corte && guardado.meta.corte <= META_PUBLICADO.corte) { guardado = null; idbDel("catalogo"); }
         if (guardado?.pack && guardado?.det) {
           setData(construirBase(guardado.pack));
           fijarDetalles(Promise.resolve(guardado.det));

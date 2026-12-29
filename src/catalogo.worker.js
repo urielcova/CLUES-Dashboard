@@ -1,5 +1,6 @@
 /* Procesador de un catálogo CLUES nuevo (ESTABLECIMIENTO_SALUD_AAAAMM.xlsx).
-   Corre en un Web Worker para no congelar la página. Requiere SheetJS (XLSX) cargado antes.
+   Corre en un Web Worker para no congelar la página. Lee el Excel por partes, sin cargar completa la
+   hoja principal (más de 170 MB descomprimida): tarda la tercera parte que con una biblioteca general.
    Entrada:  { buf: ArrayBuffer, nombre, geo: {mun:[{k,b,r}], ent:[{b,r}]}, entNombres, actual: {...} }
    Salida:   mensajes {tipo:"paso"} y al final {tipo:"listo", pack, det, meta, reporte} o {tipo:"error"} */
 const NIVELES = ["PRIMER NIVEL", "SEGUNDO NIVEL", "TERCER NIVEL"];
@@ -64,46 +65,158 @@ function candidatos(la, lo) {
   return out;
 }
 
-self.onmessage = (ev) => {
+/* ---------- lectura del Excel por partes (un .xlsx es un ZIP con hojas en XML) ---------- */
+const ENTIDAD_XML = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const texto = (s) => {
+  if (s.includes("&")) s = s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (t, h, d, n) => (h || d ? String.fromCodePoint(parseInt(h || d, h ? 16 : 10)) : ENTIDAD_XML[n] ?? t));
+  return s.includes("_x") ? s.replace(/_x([0-9A-F]{4})_/g, (_, h) => String.fromCharCode(parseInt(h, 16))) : s;
+};
+const textoDe = (xml) => { // <t>…</t>, o varios tramos con formato; sin la guía fonética
+  let out = "";
+  for (const m of xml.replace(/<rPh[\s\S]*?<\/rPh>/g, "").matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)) out += m[1];
+  return texto(out);
+};
+const attr = (s, n) => { const m = s.match(new RegExp(`(?:^|\\s)${n}="([^"]*)"`)); return m ? texto(m[1]) : null; };
+
+function abrirLibro(buf) {
+  const by = buf instanceof ArrayBuffer ? new Uint8Array(buf) : buf;
+  const dv = new DataView(by.buffer, by.byteOffset, by.byteLength);
+  let fin = by.length - 22;
+  while (fin >= 0 && dv.getUint32(fin, true) !== 0x06054b50) fin--;
+  if (fin < 0) throw new Error("El archivo está dañado o no es un Excel (.xlsx).");
+  const partes = new Map();
+  for (let k = dv.getUint16(fin + 10, true), p = dv.getUint32(fin + 16, true); k > 0; k--) {
+    const n = dv.getUint16(p + 28, true);
+    partes.set(new TextDecoder().decode(by.subarray(p + 46, p + 46 + n)), { metodo: dv.getUint16(p + 10, true), tam: dv.getUint32(p + 20, true), en: dv.getUint32(p + 42, true) });
+    p += 46 + n + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+  }
+  // Entrega el XML en trozos que terminan en `cierre`, para no partir una fila o un texto
+  const recorrer = async (nombre, cierre, usar, avance) => {
+    const f = partes.get(nombre);
+    if (!f) throw new Error(`Al archivo de Excel le falta una parte (${nombre}).`);
+    const ini = f.en + 30 + dv.getUint16(f.en + 26, true) + dv.getUint16(f.en + 28, true);
+    const TROZO = 1 << 18;
+    let leido = 0;
+    const origen = new ReadableStream({
+      pull(c) {
+        if (leido >= f.tam) return c.close();
+        const b = by.slice(ini + leido, ini + Math.min(f.tam, leido + TROZO));
+        leido += b.length;
+        c.enqueue(b);
+        avance?.(leido / f.tam);
+      },
+    }, { highWaterMark: 1 });
+    const lector = (f.metodo ? origen.pipeThrough(new DecompressionStream("deflate-raw")) : origen).getReader();
+    const dec = new TextDecoder();
+    let resto = "";
+    for (;;) {
+      const { done, value } = await lector.read();
+      resto += done ? dec.decode() : dec.decode(value, { stream: true });
+      const k = done ? resto.length : resto.lastIndexOf(cierre) + cierre.length;
+      if (done || k >= cierre.length) { usar(resto.slice(0, k)); resto = resto.slice(k); }
+      if (done) return;
+    }
+  };
+  const completa = async (nombre) => { let t = ""; await recorrer(nombre, ">", (x) => { t += x; }); return t; };
+  return { tiene: (n) => partes.has(n), recorrer, completa };
+}
+
+async function leerLibro(buf) {
+  const zip = abrirLibro(buf);
+  const rels = {};
+  for (const [, a] of (await zip.completa("xl/_rels/workbook.xml.rels")).matchAll(/<Relationship\s([^>]*)>/g)) {
+    const t = attr(a, "Target");
+    rels[attr(a, "Id")] = t.startsWith("/") ? t.slice(1) : `xl/${t}`;
+  }
+  const libro = await zip.completa("xl/workbook.xml");
+  const hojas = new Map([...libro.matchAll(/<sheet\s([^>]*)>/g)].map(([, a]) => [attr(a, "name"), rels[attr(a, "r:id")]]));
+  const base1904 = /date1904="(1|true)"/.test(libro);
+  // estilos que son fecha: Excel guarda las fechas como número de días
+  const esFecha = [];
+  if (zip.tiene("xl/styles.xml")) {
+    const est = await zip.completa("xl/styles.xml");
+    const propios = new Set([...est.matchAll(/<numFmt\s([^>]*)>/g)].filter(([, a]) => /[dmyh]/i.test(attr(a, "formatCode").replace(/"[^"]*"|\[[^\]]*\]|\\./g, ""))).map(([, a]) => +attr(a, "numFmtId")));
+    for (const [, a] of (est.match(/<cellXfs[\s\S]*?<\/cellXfs>/)?.[0] || "").matchAll(/<xf\s([^>]*)>/g)) { const n = +attr(a, "numFmtId"); esFecha.push((n >= 14 && n <= 22) || propios.has(n)); }
+  }
+  const textos = [];
+  if (zip.tiene("xl/sharedStrings.xml")) {
+    await zip.recorrer("xl/sharedStrings.xml", "</si>", (x) => {
+      for (const m of x.matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)) textos.push(m[1] ? textoDe(m[1]) : "");
+    });
+  }
+  const valor = (a, x) => {
+    const tipo = a.match(/\st="(\w+)"/)?.[1];
+    if (tipo === "inlineStr") return textoDe(x);
+    const v = x.match(/<v[^>]*>([\s\S]*?)<\/v>/)?.[1];
+    if (v === undefined || tipo === "e") return null;
+    if (tipo === "s") return textos[+v];
+    if (tipo === "str" || tipo === "d") return texto(v);
+    if (tipo === "b") return v === "1";
+    const e = esFecha.length ? +(a.match(/\ss="(\d+)"/)?.[1] || 0) : 0;
+    return esFecha[e] ? new Date(Math.round((+v - (base1904 ? 24107 : 25569)) * 864e5)) : +v;
+  };
+  // usar(fila, i): cada fila con datos como arreglo, con null en las celdas vacías
+  const filas = async (hoja, usar, avance) => {
+    let i = 0, ancho = 0;
+    await zip.recorrer(hojas.get(hoja), "</row>", (x) => {
+      for (const tramo of x.split("</row>")) {
+        const fila = new Array(ancho).fill(null);
+        let hay = false, col = -1;
+        for (const [, a, cont] of tramo.matchAll(/<c(\s(?:[^>/]|\/(?!>))*)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+          const ref = a.match(/\sr="([A-Z]+)/)?.[1];
+          if (ref) { col = 0; for (let k = 0; k < ref.length; k++) col = col * 26 + ref.charCodeAt(k) - 64; col--; } else col++;
+          const v = cont ? valor(a, cont) : null;
+          if (v === null) continue;
+          while (fila.length < col) fila.push(null);
+          fila[col] = v;
+          hay = true;
+        }
+        if (!hay) continue;
+        if (!i) ancho = fila.length;
+        usar(fila, i++);
+      }
+    }, avance);
+  };
+  return { nombres: [...hojas.keys()], filas };
+}
+
+self.onmessage = async (ev) => {
   try {
-    procesar(ev.data);
+    await procesar(ev.data);
   } catch (e) {
     self.postMessage({ tipo: "error", texto: String((e && e.message) || e) });
   }
 };
 
-function procesar({ buf, nombre, geo, entNombres, actual }) {
+async function procesar({ buf, nombre, geo, entNombres, actual }) {
   /* 1. Leer el libro */
   paso(1, "Leyendo el archivo de Excel…");
-  const nombres = XLSX.read(buf, { type: "array", bookSheets: true }).SheetNames;
+  const { nombres, filas } = await leerLibro(buf);
   const hoja = (pref) => nombres.find((n) => n.toUpperCase().replace(/\s/g, "").startsWith(pref));
   const sC = hoja("CLUES"), sH = hoja("HORARIOS"), sS = hoja("SUBCLUES");
   if (!sC) throw new Error(`No se encontró la hoja de establecimientos (CLUES_AAAAMM). Hojas del archivo: ${nombres.join(", ")}`);
-  const wb = XLSX.read(buf, { type: "array", dense: true, cellDates: true, sheets: [sC, sH, sS].filter(Boolean) });
-  const filas = (n) => (n ? XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: false }) : []);
 
-  /* 2. Validar estructura */
-  paso(2, "Revisando la estructura del archivo…");
-  const tabla = filas(sC);
-  const enc = (tabla[0] || []).map((h) => txt(h).toUpperCase());
-  const ix = Object.fromEntries(enc.map((h, i) => [h, i]));
-  const faltan = REQUERIDAS.filter((c) => !(c in ix));
-  if (faltan.length) throw new Error(`Al archivo le faltan columnas obligatorias: ${faltan.join(", ")}.`);
-  const faltanOpc = OPCIONALES.filter((c) => !(c in ix));
+  /* 2. Validar estructura y quedarse con las unidades en operación */
+  let ix = {}, faltanOpc = [], avisado = 0, filasHoja = 0;
   const g = (r, c) => (c in ix ? r[ix[c]] : null);
   const corte = ((nombre.match(/(20\d{2})(0[1-9]|1[0-2])/) || sC.match(/(20\d{2})(0[1-9]|1[0-2])/) || [])[0] || "").replace(/(\d{4})(\d{2})/, "$1-$2");
   const estatus = {};
   const sel = [];
-  for (let i = 1; i < tabla.length; i++) {
-    const r = tabla[i];
+  await filas(sC, (r, i) => {
+    if (!i) {
+      ix = Object.fromEntries(r.map((h, k) => [txt(h).toUpperCase(), k]));
+      const faltan = REQUERIDAS.filter((c) => !(c in ix));
+      if (faltan.length) throw new Error(`Al archivo le faltan columnas obligatorias: ${faltan.join(", ")}.`);
+      faltanOpc = OPCIONALES.filter((c) => !(c in ix));
+      return;
+    }
+    filasHoja = i;
     const cl = txt(g(r, "CLUES"));
-    if (!cl) continue;
+    if (!cl) return;
     const st = txt(g(r, "ESTATUS DE OPERACION")).toUpperCase();
     estatus[st] = (estatus[st] || 0) + 1;
-    const nv = txt(g(r, "NIVEL ATENCION")).toUpperCase();
-    if (st !== "EN OPERACION" || !NIVELES.includes(nv)) continue;
-    sel.push(r);
-  }
+    if (st === "EN OPERACION" && NIVELES.includes(txt(g(r, "NIVEL ATENCION")).toUpperCase())) sel.push(r);
+  }, (p) => { if (p >= avisado) { paso(2, `Revisando las unidades del archivo… ${Math.floor(p * 100)}%`); avisado = p + 0.05; } });
   if (!sel.length) throw new Error("No hay unidades “EN OPERACION” de primer, segundo o tercer nivel en el archivo.");
   sel.sort((a, b) => (txt(g(a, "CLUES")) < txt(g(b, "CLUES")) ? -1 : 1));
 
@@ -165,9 +278,9 @@ function procesar({ buf, nombre, geo, entNombres, actual }) {
 
   // detalles: domicilio, teléfono, tipología, horarios y servicios
   const hor = new Map();
-  for (const r of filas(sH).slice(1)) {
+  if (sH) await filas(sH, (r, i) => {
     const cl = txt(r[0]);
-    if (!cl) continue;
+    if (!i || !cl) return;
     const grupos = [];
     for (let k = 1; k + 8 < r.length + 1; k += 9) {
       if (r[k] == null || r[k] === "") continue;
@@ -175,15 +288,15 @@ function procesar({ buf, nombre, geo, entNombres, actual }) {
       grupos.push(`${mask}|${txt(r[k + 7])}|${txt(r[k + 8])}`);
     }
     hor.set(cl, grupos.join(";"));
-  }
+  });
   const srv = new Map();
-  for (const r of filas(sS).slice(1)) {
+  if (sS) await filas(sS, (r, i) => {
     const cl = txt(r[0]);
-    if (!cl) continue;
+    if (!i || !cl) return;
     const s = [];
     for (let k = 1; k < r.length; k += 7) if (r[k] != null && r[k] !== "") s.push(`${txt(r[k + 2])}|${txt(r[k + 4])}|${txt(r[k + 6])}`);
     srv.set(cl, s);
-  }
+  });
   const D = { loc: dict(), jur: dict(), tip: dict(), sub: dict(), vt: dict(), at: dict(), est: dict(), adm: dict(), hor: dict(), srv: dict() };
   const noEsp = (v) => (/^NO ESPECIFICADO$/i.test(v) ? "" : v);
   const DC = Array.from({ length: 18 }, () => []);
@@ -238,7 +351,7 @@ function procesar({ buf, nombre, geo, entNombres, actual }) {
     tipo: "listo",
     pack,
     det,
-    meta: { archivo: nombre, corte, total: C[0].length, filasHoja: tabla.length - 1, hojas: { clues: sC, horarios: sH || null, subclues: sS || null }, faltanOpc, estatus, niveles, calidad, cargado: new Date().toISOString() },
+    meta: { archivo: nombre, corte, total: C[0].length, filasHoja, hojas: { clues: sC, horarios: sH || null, subclues: sS || null }, faltanOpc, estatus, niveles, calidad, cargado: new Date().toISOString() },
     reporte: { altas, bajas, cambios },
   });
 }

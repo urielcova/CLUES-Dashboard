@@ -1,15 +1,16 @@
 # Dashboard CLUES MX
 
-Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (CLUES, DGIS) con mapa OpenStreetMap: 38,526 unidades **en operación** de primer, segundo y tercer nivel de atención.
+Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (CLUES, DGIS) con mapa OpenStreetMap: 38,738 unidades **en operación** de primer, segundo y tercer nivel de atención (corte noviembre de 2026), con las camas, consultorios, personal, equipo y servicios que reportan las instituciones públicas (cierre 2025).
 
 **Sitio:** https://urielcova.github.io/CLUES-Dashboard/
 
 ## Qué incluye
 - Filtros múltiples (entidad, municipio, institución, nivel, calidad de coordenada) con número de unidades por opción, y una ruta del lugar elegido (país, entidad, municipio) en todas las vistas y exportación a CSV.
 - Mapa con botón «Ver CLUES en esta zona», mapa base INEGI (Marco Geoestadístico: localidades, manzanas y calles al acercarse; países vecinos), capas extra de carreteras y caminos y de casetas de cobro sobre cualquier mapa base (Red Nacional de Caminos), sombreado fuera del filtro y «Encontrar CLUES más cercana».
-- Ficha por unidad con indicaciones en Google Maps.
+- **Recursos** (cierre 2025) en todo el tablero: panel «Con qué cuentan» en el Resumen (totales, tasas y comparación con el país), comparación por entidad o municipio de 15 recursos, filtros con deslizadores (camas, consultorios, quirófanos, médicos y enfermería desde un mínimo) y con o sin 27 servicios y equipos, cifras en popups y tarjetas, orden de la lista y columnas en el CSV.
+- Ficha por unidad con su pestaña de recursos (desglose por especialidad) e indicaciones en Google Maps.
 - Panel **Catálogo** para revisar y cargar un archivo nuevo (clic o arrastrar).
-- Pestaña **Mapear** (también en la barra inferior del celular) para presentaciones con los filtros activos. Se organiza en cuatro pestañas: *Contenido* (mapas listos para empezar y qué se muestra), *Capas* (sobre qué), *Diseño* (cómo se ve) y *Descargar*; cada sección indica en su encabezado qué tiene activo. Incluye formatos 16:9, 4:3, cuadrado, vertical y carta; concentración de unidades por municipio (conteo, según habitantes o derechohabientes, o por 1,000 km²; cuantiles / Jenks / intervalos iguales) o jurisdicciones sanitarias; 19 fuentes, tamaño y color del texto; paletas generales, institucionales, por padecimiento, aptas para daltonismo y personalizadas (con opción de invertir); tamaño, color y forma de los puntos; establecimientos de interés; leyenda, mapa de ubicación, norte, escala y fuente. Capas de referencia (países vecinos, carreteras y caminos, casetas de cobro, ríos, zonas urbanas, localidades), contorno de jurisdicciones, áreas de cobertura por distancia y mapa de calor; logo propio; leyenda al lado o dentro del mapa con textos editables; encuadre manual (arrastrar y acercar). Descarga en PNG (hasta 3×) o SVG editable, o copia directa al portapapeles. También genera un ZIP con un mapa por entidad o por jurisdicción.
+- Pestaña **Mapear** (también en la barra inferior del celular) para presentaciones con los filtros activos. Se organiza en cuatro pestañas: *Contenido* (mapas listos para empezar y qué se muestra), *Capas* (sobre qué), *Diseño* (cómo se ve) y *Descargar*; cada sección indica en su encabezado qué tiene activo. Incluye formatos 16:9, 4:3, cuadrado, vertical y carta; concentración por municipio de unidades, hospitales o cualquier recurso (número total, según habitantes o derechohabientes, o por 1,000 km²; cuantiles / Jenks / intervalos iguales) o jurisdicciones sanitarias; 19 fuentes, tamaño y color del texto; paletas generales, institucionales, por padecimiento, aptas para daltonismo y personalizadas (con opción de invertir); tamaño (fijo o según un recurso, como las camas), color y forma de los puntos; establecimientos de interés; leyenda, mapa de ubicación, norte, escala y fuente. Capas de referencia (países vecinos, carreteras y caminos, casetas de cobro, ríos, zonas urbanas, localidades), contorno de jurisdicciones, áreas de cobertura por distancia y mapa de calor; logo propio; leyenda al lado o dentro del mapa con textos editables; encuadre manual (arrastrar y acercar). Descarga en PNG (hasta 3×) o SVG editable, o copia directa al portapapeles. También genera un ZIP con un mapa por entidad o por jurisdicción.
 
 ## Archivos
 | Ruta | Contenido |
@@ -21,10 +22,15 @@ Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (
 | `src/componentes/` | Controles (`ui.jsx`), ficha de la unidad y panel de catálogo |
 | `src/datos.js`, `src/util.js` | Lectura de los datos comprimidos y utilidades (distancias, horarios, CSV, IndexedDB) |
 | `src/instituciones.jsx`, `src/estilos.js` | Instituciones, colores, logos y estilos propios |
+| `src/recursos.js` | Recursos en Salud: lectura, definición de cada recurso y servicio, filtros y sumas |
 | `src/catalogo.worker.js` | Procesador de catálogos nuevos (Web Worker) |
-| `src/index.template.html` | Plantilla del cargador: descarga datos y código en paralelo; `detalles` y `xlsx` solo bajo demanda |
+| `src/index.template.html` | Plantilla del cargador: descarga datos y código en paralelo; lo demás solo bajo demanda |
 | `src/logos.json`, `src/estilos.css`, `tailwind.config.js` | Logotipos institucionales y estilos (Tailwind CSS 3) |
 | `datos/*.gz` | Catálogo, detalles, límites INEGI, referencia y lector de Excel (gzip binario) |
+| `scripts/catalogo/procesar.mjs` | Publica un catálogo CLUES nuevo a partir del Excel de la DGIS (uso en el propio archivo) |
+| `datos/recursos.json.gz`, `datos/recursos_detalle.json.gz` | Recursos por unidad: totales, equipo y servicios (el primero) y desglose por especialidad (el segundo, solo al abrir una ficha) |
+| `scripts/recursos/codificar.py` | Genera los recursos a partir de los datos abiertos de la DGIS y comprueba los totales (criterios y uso en el propio archivo) |
+| `scripts/recursos/equivalencias.csv` | Unidades que cambiaron de clave CLUES después del cierre 2025 (casi todas de Yucatán, al pasar a IMSS-Bienestar) |
 | `datos/marco/` | Marco Geoestadístico 2025: localidades amanzanadas, localidades rurales puntuales, y por entidad AGEB (`ageb/NN`) y municipios detallados (`mun/NN`); se cargan solo al usarse |
 | `scripts/marco/codificar.py` | Convierte los SHAPE del Marco Geoestadístico al formato del tablero (pasos en el propio archivo) |
 | `scripts/marco/centros.py` | Corrige los centros de municipios que caen fuera de su territorio (posición de los nombres) |
@@ -59,17 +65,29 @@ npm run serve     # http://localhost:8080
 | --- | --- | --- |
 | Todas las unidades | por cada 10 mil personas | OMS, densidad de establecimientos de salud (SARA) |
 | Hospitales (tipo «de hospitalización») | por cada millón de personas | OCDE, Health Statistics |
+| Camas de hospital, médicos, personal de enfermería | por cada mil personas | OCDE, Health Statistics |
+| Tomógrafos, resonancias, mastógrafos, aceleradores lineales | por cada millón de personas | OCDE, Health Statistics |
+| Consultorios | por cada mil personas | — |
+| Quirófanos, cuidados intensivos, ambulancias, odontólogos y otro equipo | por cada 100 mil personas | — |
 
-Ambas medidas se definen con la **población total**, que es la que sirve para comparar con otros países. Al elegir IMSS, ISSSTE o las tres instituciones Pemex, Defensa y Marina, también se pueden dividir entre sus **derechohabientes**; es una adaptación al sistema mexicano, no un indicador de la OCDE.
+Las medidas se definen con la **población total**, que es la que sirve para comparar con otros países. Al elegir IMSS, ISSSTE o las tres instituciones Pemex, Defensa y Marina, también se pueden dividir entre sus **derechohabientes**; es una adaptación al sistema mexicano, no un indicador de la OCDE.
 
 - Derechohabientes = población afiliada × porcentaje afiliado a la institución, Encuesta Intercensal 2025. Es lo que declara la población, no el padrón de cada instituto.
-- IMSS: no se cuentan las unidades del programa IMSS-Bienestar que el catálogo registra dentro del IMSS (unidades médicas rurales, hospitales rurales, brigadas, unidades móviles y centros rurales obstétricos), porque atienden sobre todo a personas sin seguridad social.
+- IMSS: no se cuentan las unidades rurales, brigadas y móviles del antiguo programa IMSS-Bienestar, integrado al régimen ordinario del IMSS el 1 de julio de 2025 (unidades médicas rurales, hospitales rurales, brigadas, unidades móviles y centros rurales obstétricos), porque atienden sobre todo a personas sin seguridad social.
 - ISSSTE: INEGI suma a los afiliados de institutos estatales (ISSEMYM, ISSSTESON…). Para contar también sus unidades, agrega «Servicios Médicos Estatales» al filtro.
 - Pemex, Defensa y Marina: INEGI los reporta en un solo dato.
 - La precisión (≈) de los derechohabientes se aproxima combinando los coeficientes de variación de los dos datos.
 
+## Recursos: qué significan
+- Los reportan solo las **instituciones públicas**: 21,621 de las 38,738 unidades. Las privadas y la Cruz Roja no están en el registro; por eso las tasas miden la oferta pública y no son directamente comparables con las nacionales de otros países, que incluyen al sector privado.
+- Un dato que falta se muestra como «no reporta» o «s/d», nunca como cero. En el cierre 2025, 1,260 unidades no reportaron personal.
+- **Camas** son las censables (hospitalización); urgencias, terapia intensiva y recuperación van como «no censables». **Médicos** son generales y especialistas en contacto con pacientes: no incluye odontólogos, personal en formación ni labores administrativas.
+- Laboratorio clínico: el archivo sectorial no trae el dato del IMSS ni del ISSSTE, así que aparece «sin dato»; el de la Secretaría de Salud e IMSS-Bienestar se toma de su propia base.
+- Los datos se enlazan por clave CLUES y no cambian al cargar un catálogo nuevo. De las unidades que cambiaron de clave, 165 se enlazaron por nombre y municipio.
+
 ## Fuentes
-- DGIS, Catálogo CLUES (Secretaría de Salud).
+- DGIS, Catálogo CLUES (Secretaría de Salud), noviembre de 2026.
+- DGIS, Recursos en Salud, sectorial y Secretaría de Salud, cierre 2025.
 - INEGI, Marco Geoestadístico Integrado, Encuesta Intercensal 2025 (límites estatales y municipales, localidades y AGEB).
 - INEGI, Encuesta Intercensal 2025, principales resultados (población en viviendas particulares habitadas; es una estimación, y se marcan con ≈ los municipios con coeficiente de variación de 15% o más) y población afiliada a servicios de salud.
 - INEGI, SICT e IMT, Red Nacional de Caminos 2026 (carreteras, enlaces, caminos y casetas de cobro).

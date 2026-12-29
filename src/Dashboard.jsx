@@ -6,6 +6,8 @@ import { FichaUnidad } from "./componentes/FichaUnidad";
 import { Resumen } from "./componentes/Resumen";
 import { MultiSelect, UnidadCard, resumenSel } from "./componentes/ui";
 import { CALIDAD, FILTRO_CALIDAD, cargarDetalles, detalleDe } from "./datos";
+import { FiltroRecursos } from "./componentes/Recursos";
+import { RECURSOS, SERVICIOS, SIN_FILTRO_RECURSOS, cargarRecursos, filaDe, nFiltroRecursos, pasaRecursos, recursoDe, servicioPorId, textoMin, valorDe } from "./recursos";
 import { EMBEDDED_CSS } from "./estilos";
 import { C, InstBadge, NivelIcono, PAGE, instInfo } from "./instituciones";
 import { MapaClues } from "./mapa/MapaClues";
@@ -20,6 +22,12 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
   const [selInst, setSelInst] = useState([]);
   const [selNiv, setSelNiv] = useState([]);
   const [selCal, setSelCal] = useState([]);
+  // Recursos (cierre 2025): se descargan cuando el tablero ya está en pantalla
+  const [recursos, setRecursos] = useState(null);
+  const [selRec, setSelRec] = useState(SIN_FILTRO_RECURSOS);
+  useEffect(() => { const t = setTimeout(() => cargarRecursos().then(setRecursos).catch(() => {}), 60); return () => clearTimeout(t); }, []);
+  const pasaRec = useMemo(() => pasaRecursos(selRec), [selRec, recursos]); // eslint-disable-line react-hooks/exhaustive-deps
+  const nRec = nFiltroRecursos(selRec);
   const [texto, setTexto] = useState("");
   const [cp, setCp] = useState("");
   const [cpMsg, setCpMsg] = useState("");
@@ -151,14 +159,19 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
           (!setI.size || setI.has(d["NOMBRE DE LA INSTITUCION"])) &&
           (!setN.size || setN.has(d["NIVEL ATENCION"])) &&
           (!calidadesSel.size || calidadesSel.has(d._calidad)) &&
+          (!pasaRec || pasaRec(d)) &&
           (!q || (d._q ??= fold(`${d.CLUES} ${d["NOMBRE DE LA UNIDAD"]}`)).includes(q))
       ),
-    [data, setE, setM, setI, setN, calidadesSel, q]
+    [data, setE, setM, setI, setN, calidadesSel, pasaRec, q]
   );
   useEffect(() => setVisibles(PAGE), [filtrados]);
   // Filtros activos como etiquetas (cada una se quita con ×) y «Más filtros» plegable
   const [masFiltros, setMasFiltros] = useState(false);
   useEffect(() => { if (selCal.length > 0) setMasFiltros(true); }, [selCal.length]);
+  const textosRec = [
+    ...Object.entries(selRec.min).filter(([, v]) => v).map(([id, v]) => ["min", id, textoMin(id, v)]),
+    ...Object.entries(selRec.con).filter(([, v]) => v).map(([id, v]) => ["con", id, `${v > 0 ? "Con" : "Sin"} ${servicioPorId(id).nombre.toLowerCase()}`]),
+  ];
   const chipsFiltros = [
     ...(texto.trim() ? [{ k: "q", t: `«${texto.trim()}»`, quitar: () => setTexto("") }] : []),
     ...selEnt.map((e) => ({ k: `e${e}`, t: nomEnt(e), quitar: () => setSelEnt((a) => a.filter((x) => x !== e)) })),
@@ -166,10 +179,12 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
     ...selInst.map((i) => ({ k: `i${i}`, t: titleCase(i), quitar: () => setSelInst((a) => a.filter((x) => x !== i)) })),
     ...selNiv.map((n) => ({ k: `n${n}`, t: titleCase(n), quitar: () => setSelNiv((a) => a.filter((x) => x !== n)) })),
     ...selCal.map((c) => ({ k: `c${c}`, t: optCalidad.find((x) => x.value === c)?.label || c, quitar: () => setSelCal((a) => a.filter((x) => x !== c)) })),
+    ...textosRec.map(([k, id, t]) => ({ k: `r${k}${id}`, t, quitar: () => setSelRec((a) => ({ ...a, [k]: { ...a[k], [id]: 0 } })) })),
   ];
   const filtrosTexto = [
     selInst.length ? (selInst.length <= 2 ? selInst.map((i) => titleCase(i)).join(", ") : `${selInst.length} instituciones`) : "",
     selNiv.length && selNiv.length < 3 ? selNiv.map((n) => titleCase(n)).join(" y ") : "",
+    ...textosRec.map(([, , t]) => t.replace(/^(Con|Sin) /, (x) => x.toLowerCase())),
     texto.trim() ? `búsqueda «${texto.trim()}»` : "",
   ].filter(Boolean).join(" · ");
 
@@ -274,7 +289,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
     if (c) aplicarUbicacion(c.lat, c.lng, "centro");
   };
 
-  const limpiar = () => { setSelEnt([]); setSelMun([]); setSelInst([]); setSelNiv([]); setSelCal([]); setTexto(""); };
+  const limpiar = () => { setSelEnt([]); setSelMun([]); setSelInst([]); setSelNiv([]); setSelCal([]); setSelRec(SIN_FILTRO_RECURSOS); setTexto(""); };
   const enfocar = (u, { popup = true } = {}) => {
     if (u.LATITUD == null) return;
     zonaAuto.current = true;
@@ -288,7 +303,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
     if (u.LATITUD != null) setFocus({ u, zoom: tilesOk !== false ? 16 : 15, nearest: nearest?.u.CLUES === u.CLUES, popup: false, n: Date.now() });
   };
   const activarSeleccion = () => { if (!pickMode) verMapa(); setPickMode((v) => !v); };
-  const nFiltros = selEnt.length + selMun.length + selInst.length + selNiv.length + selCal.length + (texto ? 1 : 0);
+  const nFiltros = selEnt.length + selMun.length + selInst.length + selNiv.length + selCal.length + nRec + (texto ? 1 : 0);
 
   const hayFiltros = nFiltros > 0;
   const [esMovilAhora, setEsMovilAhora] = useState(() => esMovil());
@@ -311,12 +326,14 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
     setExportando(true);
     setExportMsg("");
     try {
-      const pk = await cargarDetalles();
+      const [pk, rec] = await Promise.all([cargarDetalles(), cargarRecursos().catch(() => null)]);
       const col = [
         "CLUES", "NOMBRE DE LA INSTITUCION", "NOMBRE DE LA UNIDAD", "ENTIDAD", "MUNICIPIO", "LOCALIDAD", "NIVEL ATENCION",
         "TIPO DE ESTABLECIMIENTO", "TIPOLOGIA", "SUBTIPOLOGIA", "ESTRATO", "JURISDICCION", "DOMICILIO", "CODIGO POSTAL", "TELEFONO",
         "LATITUD", "LONGITUD", "CALIDAD DE LA UBICACION", ...(userPos ? ["DISTANCIA KM"] : []), "GOOGLE MAPS",
+        ...(rec ? [...RECURSOS.map((r) => `${r.nombre.toUpperCase()} 2025`), ...SERVICIOS.map((s) => `CON ${s.nombre.toUpperCase()} 2025`)] : []),
       ];
+      const colRec = (i) => [...RECURSOS.map((r) => valorDe(r.id, i)), ...SERVICIOS.map((s) => ({ true: "SI", false: "NO" })[s.fn(i)])]; // vacío = no lo reporta
       const q = (v) => { const t = v == null ? "" : String(v); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
       const filas = [col.join(",")];
       for (const u of listaFiltros) {
@@ -330,6 +347,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
           u._latReg ?? "", u._lngReg ?? "", CALIDAD[u._calidad].t,
           ...(userPos ? [km != null ? km.toFixed(2) : ""] : []),
           u.LATITUD != null ? urlVerEnMaps(u) : "",
+          ...(rec ? colRec(filaDe(u)) : []),
         ].map(q).join(","));
       }
       const csv = "\ufeff" + filas.join("\r\n");
@@ -353,8 +371,9 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
     (salvo === "inst" || !setI.size || setI.has(d["NOMBRE DE LA INSTITUCION"])) &&
     (salvo === "nivel" || !setN.size || setN.has(d["NIVEL ATENCION"])) &&
     (!calidadesSel.size || calidadesSel.has(d._calidad)) &&
+    (!pasaRec || pasaRec(d)) &&
     (!q || (d._q ??= fold(`${d.CLUES} ${d["NOMBRE DE LA UNIDAD"]}`)).includes(q));
-  const depsFaceta = [data, setE, setM, setI, setN, calidadesSel, q];
+  const depsFaceta = [data, setE, setM, setI, setN, calidadesSel, pasaRec, q];
   const cuentaNivel = useMemo(() => {
     const c = { "PRIMER NIVEL": 0, "SEGUNDO NIVEL": 0, "TERCER NIVEL": 0 };
     for (const d of data) if (pasaSalvo(d, "nivel")) c[d["NIVEL ATENCION"]]++;
@@ -390,8 +409,10 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
   const verZona = () => { if (vistaMapa) { setZona(vistaMapa); setSeguir(true); } };
   useEffect(() => { if (seguir && vistaMapa && zonaVieja && enVista <= LIMITE_ZONA) setZona(vistaMapa); }, [seguir, vistaMapa, zonaVieja, enVista]); // eslint-disable-line
   const ocultarZona = () => { setZona(null); setSeguir(false); };
-  const ordenar = (arr) => (userPos ? [...arr].sort((a, b) => (distancias.get(a.CLUES) ?? 1e9) - (distancias.get(b.CLUES) ?? 1e9)) : arr);
-  const listaFiltros = useMemo(() => ordenar(filtrados), [filtrados, userPos, distancias]); // eslint-disable-line
+  // Orden de la lista: cercanía o clave, o el recurso elegido (sin dato, al final)
+  const [ordenLista, setOrdenLista] = useState("");
+  const ordenar = (arr) => (ordenLista && recursos ? arr.map((u) => [u, recursoDe(u, ordenLista) ?? -1]).sort((a, b) => b[1] - a[1]).map(([u]) => u) : userPos ? [...arr].sort((a, b) => (distancias.get(a.CLUES) ?? 1e9) - (distancias.get(b.CLUES) ?? 1e9)) : arr);
+  const listaFiltros = useMemo(() => ordenar(filtrados), [filtrados, userPos, distancias, ordenLista, recursos]); // eslint-disable-line
   const lista = useMemo(() => (zona ? ordenar(enZona) : listaFiltros), [zona, enZona, listaFiltros]); // eslint-disable-line
 
   const tarjetaUbicacion = (
@@ -528,6 +549,15 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                   })}
                 </div>
               </div>
+              {recursos && (
+                <details className="group rounded-xl bg-white/5 ring-1 ring-white/10">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[13px] font-semibold text-white/90">
+                    <span>Recursos: camas, personal y equipo{nRec > 0 && <span className="ml-1.5 rounded-full bg-dorado px-1.5 py-0.5 text-[10px] text-tinta">{nRec}</span>}</span>
+                    <ChevronDown className="shrink-0 transition group-open:rotate-180" style={{ width: 16, height: 16 }} />
+                  </summary>
+                  <div className="px-3 pb-4 pt-1.5"><FiltroRecursos valor={selRec} onChange={setSelRec} /></div>
+                </details>
+              )}
               <details open={masFiltros} onToggle={(e) => setMasFiltros(e.currentTarget.open)} className="group rounded-xl bg-white/5 ring-1 ring-white/10">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[13px] font-semibold text-white/90">
                   <span>Más filtros{selCal.length > 0 && <span className="ml-1.5 rounded-full bg-dorado px-1.5 py-0.5 text-[10px] text-tinta">{selCal.length}</span>}</span>
@@ -606,7 +636,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
 
           <div className={vistaMain === "resumen" ? "space-y-4" : "hidden"}>
           <Resumen
-            filtrados={filtrados} sinInst={sinInst} sinLugar={sinLugar} cuenta={cuenta} cuentaNivel={cuentaNivel} ambito={ambito}
+            filtrados={filtrados} sinInst={sinInst} sinLugar={sinLugar} enPais={paraLugar} recursos={recursos} cuenta={cuenta} cuentaNivel={cuentaNivel} ambito={ambito}
             corte={catalogo.corte} corteLocal={catalogo.fuente === "navegador"}
             selEnt={selEnt} setSelEnt={setSelEnt} selMun={selMun} setSelMun={setSelMun} selInst={selInst} setSelInst={setSelInst} selNiv={selNiv} setSelNiv={setSelNiv}
             onLimpiar={limpiar} onRevisar={() => { setSelCal(["excluida"]); irA("lista"); }} onMapear={() => irA("exportar")} onCatalogo={() => setPanelCatalogo(true)}
@@ -788,7 +818,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                 </div>
               )}
               {ampliado && fichaEl}
-              {tilesOk === false && motivoSinCalles !== "manual" && avisoCalles && !pickMode && !nearest && (
+              {tilesOk === false && motivoSinCalles !== "manual" && avisoCalles && !pickMode && !nearest && !popupAbierto && (
                 <div className="pointer-events-none absolute inset-x-0 z-[600] flex justify-center px-3" style={{ bottom: zona || !filtrados.length ? 76 : 116 }}>
                   <div className="pointer-events-auto flex max-w-md items-start gap-2 rounded-xl bg-white/95 px-3 py-2 text-[11.5px] leading-snug text-neutral-700 shadow-lg ring-1 ring-black/5">
                     <MapIcon className="mt-0.5 shrink-0 text-guinda" style={{ width: 16, height: 16 }} />
@@ -863,10 +893,17 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
           {/* --- Resultados --- */}
           <section ref={listaRef} className={vistaMain === "lista" ? "" : "hidden"}>
             <div className="mb-3 flex items-center gap-2">
-              <h2 className="text-[15px] font-bold text-neutral-900">Establecimientos</h2>
-              <span className="flex-1" />
+              <h2 className="hidden text-[15px] font-bold text-neutral-900 sm:block">Establecimientos</h2>
+              <span className="hidden flex-1 sm:block" />
+              <label className="flex items-center gap-2 text-[13px] text-neutral-700"><span className="sr-only sm:not-sr-only">Ordenar por</span>
+                <select value={ordenLista} onChange={(e) => { setOrdenLista(e.target.value); setVisibles(PAGE); }} aria-label="Ordenar por" className="min-w-0 max-w-[11rem] rounded-lg border border-neutral-300 bg-white px-2 py-1.5 font-medium text-neutral-900">
+                  <option value="">{userPos ? "Cercanía" : "Clave CLUES"}</option>
+                  {recursos && [["camas", "Más camas"], ["cons", "Más consultorios"], ["med", "Más médicos"], ["enf", "Más enfermería"], ["quir", "Más quirófanos"]].map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                </select>
+              </label>
+              <span className="flex-1 sm:hidden" />
               <span className="text-right text-xs text-neutral-600">
-                {fmtN(Math.min(visibles, lista.length))} de {fmtN(lista.length)}{zona ? " en la zona del mapa" : ""}, {userPos ? "por distancia" : "por clave CLUES"}
+                {fmtN(Math.min(visibles, lista.length))} de {fmtN(lista.length)}{zona ? " en la zona del mapa" : ""}
                 {zona && <button onClick={ocultarZona} className="ml-2 font-semibold text-guinda underline">ver todas</button>}
               </span>
             </div>
@@ -893,11 +930,11 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
           </section>
 
           <section className={vistaMain === "exportar" ? "" : "hidden"} aria-label="Exportar mapa para presentación">
-            <ExportarMapa data={data} filtrados={filtrados} selEnt={selEnt} selMun={selMun} selInst={selInst} corte={catalogo.corte} filtrosTexto={filtrosTexto} activa={vistaMain === "exportar"} />
+            <ExportarMapa data={data} filtrados={filtrados} selEnt={selEnt} selMun={selMun} selInst={selInst} corte={catalogo.corte} recursos={recursos} filtrosTexto={filtrosTexto} activa={vistaMain === "exportar"} />
           </section>
 
           <footer className={`${vistaMain === "mapa" ? "hidden" : ""} pb-4 pt-2 text-[11px] leading-relaxed text-neutral-500`}>
-            Fuente: <span className="font-medium">ESTABLECIMIENTO_SALUD_202609.xlsx</span>, hoja CLUES_202609. Incluye las {fmtN(data.length)} unidades con estatus “En operación” y nivel de atención primero, segundo o tercero.
+            Fuentes: Secretaría de Salud (DGIS), catálogo CLUES, <span className="font-medium">{catalogo.archivo}</span>, y Recursos en Salud, cierre 2025. Incluye las {fmtN(data.length)} unidades con estatus “En operación” y nivel de atención primero, segundo o tercero.
             Distancias calculadas con la fórmula de Haversine (línea recta, radio terrestre 6,371 km).
           </footer>
         </main>

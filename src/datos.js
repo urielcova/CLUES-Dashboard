@@ -1,6 +1,6 @@
 import WORKER_SRC from "./catalogo.worker.js";
 import { C } from "./instituciones";
-import { fold, parseHorario } from "./util";
+import { claveLugar, fold, parseHorario } from "./util";
 
 /* Decodifica la base empaquetada (gzip + base64) → arreglo de registros con las columnas originales */
 // Los bloques de datos pueden venir en <script type="text/plain" id="..."> (versión HTML: no se analizan como JS)
@@ -167,7 +167,7 @@ let _claveUnidad = null;
 export function claveDeUnidad(munFC) {
   if (_claveUnidad) return _claveUnidad;
   const porNombre = new Map();
-  for (const f of munFC.features) { const k = fold(`${f.properties.ent}||${f.properties.mun}`); porNombre.set(k, [...(porNombre.get(k) || []), f]); }
+  for (const f of munFC.features) { const k = claveLugar(`${f.properties.ent}||${f.properties.mun}`); porNombre.set(k, [...(porNombre.get(k) || []), f]); }
   const cache = new Map(); // "ENTIDAD||MUNICIPIO" tal como viene en el catálogo → municipios INEGI
   const dentro = (f, x, y) => {
     let si = false;
@@ -177,7 +177,7 @@ export function claveDeUnidad(munFC) {
   return (_claveUnidad = (u) => {
     const k = `${u.ENTIDAD}||${u.MUNICIPIO}`;
     let fs = cache.get(k);
-    if (!fs) cache.set(k, (fs = porNombre.get(fold(k)) || []));
+    if (!fs) cache.set(k, (fs = porNombre.get(claveLugar(k)) || []));
     if (fs.length < 2) return fs[0]?.properties.key ?? null;
     if (u._latReg == null) return null;
     const f = fs.find((x) => dentro(x, u._lngReg, u._latReg))
@@ -254,18 +254,8 @@ export function detalleDe(pk, i) {
     servicios: g(17).map((k) => { const [area, servicio, horario] = pk.srv[k].split("|"); return { area, servicio, horario }; }),
   };
 }
-export const META_PUBLICADO = { archivo: "ESTABLECIMIENTO_SALUD_202609.xlsx", corte: "2026-09", fuente: "publicado" };
-export const XLSX_CDN = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
-export async function crearWorkerCatalogo() {
-  // Lector de Excel (SheetJS): incluido comprimido en la versión HTML (funciona sin internet); si no, desde cdnjs
-  const gz = window.__cluesDatos ? await window.__cluesDatos("w-xlsx-gz").catch(() => null) : document.getElementById("w-xlsx-gz")?.textContent.trim();
-  let pre = `importScripts(${JSON.stringify(XLSX_CDN)});`;
-  if (gz && (gz.byteLength || gz.length) > 1000) {
-    const bin = typeof gz === "string" ? aBytes(gz) : gz;
-    pre = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
-  }
-  return new Worker(URL.createObjectURL(new Blob([pre, "\n;\n", WORKER_SRC], { type: "text/javascript" })));
-}
+export const META_PUBLICADO = { archivo: "ESTABLECIMIENTO_SALUD_202611.xlsx", corte: "2026-11", fuente: "publicado" };
+export const crearWorkerCatalogo = () => new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" })));
 export async function geometriaParaValidar() {
   const [ent, mun] = await Promise.all([entidadesGeo(), municipiosGeo()]);
   const conv = (f) => {

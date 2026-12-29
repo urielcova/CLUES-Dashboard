@@ -4,7 +4,7 @@ import { C, OSM_TILES, instInfo } from "../instituciones";
 import { ZOOM_SIN_GRUPOS, crearCapaPuntos } from "./capaPuntos";
 import { VIAS_RNC, crearCapaMarco } from "./capaMarco";
 import { ICO_EXPAND, ICO_GMAPS, ICO_LOCATE, makePin, popupHtml, popupOpts } from "./leaflet";
-import { esc, fmtN, fold, titleCase, normEntidad } from "../util";
+import { claveLugar, esc, fmtN, fold, titleCase, normEntidad } from "../util";
 
 const PAISES_LBL = [["Estados Unidos", 31.1, -98.4], ["Guatemala", 15.3, -90.4], ["Honduras", 14.8, -86.7], ["Cuba", 21.6, -78.6], ["Belice", 17.1, -88.1], ["El Salvador", 13.4, -88.9], ["Nicaragua", 12.8, -85.1]];
 
@@ -16,7 +16,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
   const [capas, setCapas] = useState({ vias: false, casetas: false }); // Red Nacional de Caminos, encima de cualquier mapa base
   const pendiente = useRef(null); // acción a ejecutar cuando el mapa vuelva a ser visible
   const setEntF = useMemo(() => new Set(entidades.map((e) => fold(e))), [entidades]);
-  const setMunF = useMemo(() => new Set(municipios.map((k) => fold(k))), [municipios]);
+  const setMunF = useMemo(() => new Set(municipios.map(claveLugar)), [municipios]);
   const elRef = useRef(null);
   const mapRef = useRef(null);
   const lyr = useRef({});
@@ -306,7 +306,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     let feats = null;
     if (setMunF.size) {
       if (!munFC) return; // se vuelve a ejecutar cuando carguen los municipios
-      feats = munFC.features.filter((x) => setMunF.has(fold(`${x.properties.ent}||${x.properties.mun}`)));
+      feats = munFC.features.filter((x) => setMunF.has(claveLugar(`${x.properties.ent}||${x.properties.mun}`)));
     } else {
       if (!entFC) return;
       feats = entFC.features.filter((x) => setEntF.has(fold(x.properties.ent)));
@@ -348,7 +348,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
       L.geoJSON({ type: "FeatureCollection", features: f }, { renderer: vec, interactive: false, style: { color: C.dorado, weight: 2.5, fillColor: C.dorado, fillOpacity: setMunF.size ? 0.04 : 0.1 } }).addTo(resaltado);
     }
     if (munFC && setMunF.size) {
-      const f = munFC.features.filter((x) => setMunF.has(fold(`${x.properties.ent}||${x.properties.mun}`)));
+      const f = munFC.features.filter((x) => setMunF.has(claveLugar(`${x.properties.ent}||${x.properties.mun}`)));
       L.geoJSON({ type: "FeatureCollection", features: f }, { renderer: vec, interactive: false, style: { color: C.guinda, weight: 2.5, dashArray: "6 4", fillColor: C.dorado, fillOpacity: 0.16 } }).addTo(resaltado);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -415,25 +415,23 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
   function aplicarFoco(focus) {
     const map = mapRef.current;
     const destino = L.latLng(focus.u.LATITUD, focus.u.LONGITUD);
-    let seMueve;
-    if (focus.bounds) {
-      // tu ubicación + las unidades más cercanas, todas a la vista
-      const b = L.latLngBounds(focus.bounds);
-      const z = Math.min(16, map.getBoundsZoom(b, false, L.point(60, 60)));
-      seMueve = map.getZoom() !== z || map.getCenter().distanceTo(b.getCenter()) > 2;
-      map.fitBounds(b, { padding: [60, 60], maxZoom: 16, animate: true });
-    } else {
-      seMueve = map.getZoom() !== focus.zoom || map.getCenter().distanceTo(destino) > 2;
-      map.setView(destino, focus.zoom, { animate: true });
-    }
-    if (!seMueve) live.current.onVista?.(map.getBounds()); // sin movimiento no hay "moveend": avisar la vista igual
-    (seMueve ? (fn) => map.once("moveend", fn) : (fn) => fn())(() => {
+    const abrir = () => {
       if (focus.popup === false) return;
       if (focus.nearest && lyr.current.nearestMarker) lyr.current.nearestMarker.openPopup();
       else L.popup(popupOpts()).setLatLng([focus.u.LATITUD, focus.u.LONGITUD]).setContent(popupHtml(focus.u, live.current.distancias.get(focus.u.CLUES))).openOn(map);
-    });
+    };
+    // tu ubicación + las unidades más cercanas, todas a la vista; o solo la unidad
+    const b = focus.bounds && L.latLngBounds(focus.bounds);
+    const z = b ? Math.min(16, map.getBoundsZoom(b, false, L.point(60, 60))) : focus.zoom;
+    if (map.getZoom() !== z || map.getCenter().distanceTo(b ? b.getCenter() : destino) > 2) {
+      map.once("moveend", abrir); // antes de mover: un salto largo avisa «moveend» en el acto, sin animación
+      if (b) map.fitBounds(b, { padding: [60, 60], maxZoom: 16, animate: true });
+      else map.setView(destino, z, { animate: true });
+    } else {
+      live.current.onVista?.(map.getBounds()); // sin movimiento no hay "moveend": avisar la vista igual
+      abrir();
+    }
   }
-
 
   // Al ampliar, reducir o cambiar de pestaña, Leaflet debe recalcular el tamaño y ejecutar lo pendiente
   useEffect(() => {

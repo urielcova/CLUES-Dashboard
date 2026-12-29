@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { MapPin, X, Layers, AlertTriangle, Loader2, Navigation, Check, Copy, Clock, ExternalLink, Route, Map as MapIcon, ShieldCheck } from "lucide-react";
 import LOGOS from "../logos.json";
 import { CALIDAD, ENT_NOMBRES, cargarDetalles, detalleDe } from "../datos";
+import { FichaRecursos } from "./Recursos";
 import { C, InstBadge, NivelIcono, instColor, instInfo } from "../instituciones";
 import { urlComoLlegar, urlVerEnMaps } from "../mapa/leaflet";
 import { DIAS, abiertoAhora, fmtKm, fold, rango, nomEnt, titleCase } from "../util";
@@ -47,6 +48,7 @@ export function FichaUnidad({ u, userPos, km, esCercana, onClose, onVerMapa }) {
   const abierto = det ? abiertoAhora(det.horario) : null;
   const tabs = [
     ["general", "General"],
+    ["recursos", "Recursos"],
     ["ubicacion", "Ubicación"],
     ["horario", "Horario"],
     ["servicios", `Servicios${det?.servicios.length ? ` (${det.servicios.length})` : ""}`],
@@ -68,7 +70,7 @@ export function FichaUnidad({ u, userPos, km, esCercana, onClose, onVerMapa }) {
       <div className="clues-fade absolute inset-0 bg-black/45" onClick={onClose} />
       <div className="clues-sheet relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-w-2xl sm:rounded-2xl">
         {/* Encabezado */}
-        <div className="relative px-4 pb-3 pt-4 text-white sm:px-6 sm:pt-5" style={{ background: `linear-gradient(135deg, ${C.guindaDark}, ${C.guinda})` }}>
+        <div className="relative shrink-0 px-4 pb-3 pt-4 text-white sm:px-6 sm:pt-5" style={{ background: `linear-gradient(135deg, ${C.guindaDark}, ${C.guinda})` }}>
           <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/40 sm:hidden" />
           <button onClick={onClose} className="absolute right-3 top-3 rounded-full p-1.5 text-white/80 hover:bg-white/15 hover:text-white" aria-label="Cerrar">
             <X style={{ width: 20, height: 20 }} />
@@ -100,7 +102,7 @@ export function FichaUnidad({ u, userPos, km, esCercana, onClose, onVerMapa }) {
         </div>
 
         {/* Pestañas */}
-        <div className="flex gap-1 overflow-x-auto border-b border-neutral-200 bg-white px-2 sm:px-4" role="tablist">
+        <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-neutral-200 bg-white px-2 sm:px-4" role="tablist">
           {tabs.map(([k, t]) => (
             <button
               key={k}
@@ -115,7 +117,7 @@ export function FichaUnidad({ u, userPos, km, esCercana, onClose, onVerMapa }) {
         </div>
 
         {/* Contenido */}
-        <div className="min-h-[220px] flex-1 overflow-y-auto px-4 py-3 sm:px-6 sm:py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-6 sm:py-4">
           {err ? (
             <p className="flex items-center gap-2 text-sm text-guinda"><AlertTriangle style={{ width: 16, height: 16 }} /> No fue posible leer los detalles: {err}</p>
           ) : !det ? (
@@ -139,6 +141,8 @@ export function FichaUnidad({ u, userPos, km, esCercana, onClose, onVerMapa }) {
                 )}
               </Dato>
             </dl>
+          ) : tab === "recursos" ? (
+            <FichaRecursos u={u} />
           ) : tab === "ubicacion" ? (
             <div className="space-y-3">
               <div className="rounded-xl bg-fondo p-3.5 text-sm leading-relaxed text-neutral-800">
@@ -204,7 +208,7 @@ export function FichaUnidad({ u, userPos, km, esCercana, onClose, onVerMapa }) {
         </div>
 
         {/* Acciones */}
-        <div className="grid grid-cols-2 gap-2 border-t border-neutral-200 bg-white p-3 sm:flex sm:justify-end sm:px-6" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
+        <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-neutral-200 bg-white p-3 sm:flex sm:justify-end sm:px-6" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
           {conCoord && (
             <button onClick={onVerMapa} className="flex items-center justify-center gap-1.5 rounded-xl border border-guinda/30 px-4 py-2.5 text-sm font-semibold text-guinda hover:bg-guinda/5">
               <MapIcon style={{ width: 16, height: 16 }} /> Ver en el mapa

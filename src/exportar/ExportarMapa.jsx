@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, ChevronDown, Copy, Download, ImageDown, Images, Layers, Loader2, MapPinned, Maximize, Minus, Palette, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { C } from "../instituciones";
 import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, cargarDetalles, claveDeUnidad, entidadesGeo, marcoAgeb, marcoEntidad, marcoLocalidades, marcoMunDetalle, marcoRurales, municipiosGeo, paisesGeo, poblacion, rncCasetas, rncEntidad, rncNacional } from "../datos";
-import { armarTasa, grupoDerecho, necesitaDetalles, pistaDerecho } from "../tasas";
+import { GRUPOS_RECURSO, RECURSOS, recursoDe, recursoPorId } from "../recursos";
+import { armarTasa, grupoDerecho, medida, necesitaDetalles, pistaDerecho } from "../tasas";
 import { fmtN, fold, guardarArchivo, nomEnt, titleCase } from "../util";
 import { FORMATOS, FUENTES, componer, tamPuntos, fuentePorId, preparar, seccionesLeyenda } from "./componer";
 import { crearZip } from "./zip";
@@ -19,7 +20,7 @@ const DEF = {
   subtitulo: null,
   notas: "",
   encuadre: "estudio",
-  tasaHosp: false, // false = todas las unidades por 10 mil (OMS); true = hospitales por millón (OCDE)
+  contar: "unidades", // unidades | hospitales | un recurso (recursos.js)
   municipios: "concentracion",
   medida: "conteo",
   metodo: "cuantiles",
@@ -29,7 +30,8 @@ const DEF = {
   bordesMun: true,
   colorMar: "#e4eff5",
   colorInset: C.guinda,
-  puntos: { ver: false, tam: null, // null = según cuántas unidades haya
+  puntos: { ver: false, segun: "igual", // igual | un recurso: el área del punto crece con su cantidad
+    tam: null, // null = según cuántas unidades haya
     opacidad: 0.85, color: "nivel", colorUnico: C.guindaDark, formas: true, contorno: true },
   soloSeleccion: false,
   etiquetaSel: "numero",
@@ -81,6 +83,8 @@ const CLAVE_LS = "clues-exportar-v8";
 const leerLS = () => {
   try {
     const v = JSON.parse(localStorage.getItem(CLAVE_LS) || "{}");
+    if (v.contar === undefined && v.tasaHosp) v.contar = "hospitales"; // preferencia guardada con el nombre anterior
+    delete v.tasaHosp;
     const r = { ...DEF, ...v, titulo: null, subtitulo: null, notas: "", textosLeyenda: {} };
     for (const k of ANIDADOS) r[k] = { ...DEF[k], ...v[k] };
     return r;
@@ -90,28 +94,31 @@ const CLAVE_LOGO = "clues-exportar-logo";
 const imagenDe = (src) => new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok({ src, img: im, w: im.naturalWidth || 400, h: im.naturalHeight || 200 }); im.onerror = ko; im.src = src; });
 
 const PESTANAS = [["contenido", "Contenido", MapPinned], ["capas", "Capas", Layers], ["diseno", "Diseño", Palette], ["descargar", "Descargar", Download]];
-const COLOR_MUN = { ninguno: "Sin color", conteo: "Número de unidades", tasa: "Según sus habitantes", derecho: "Según sus derechohabientes", densidad: "Por cada 1,000 km²", jurisdiccion: "Jurisdicciones sanitarias" };
+const COLOR_MUN = { ninguno: "Sin color", conteo: "Número total", tasa: "Según sus habitantes", derecho: "Según sus derechohabientes", densidad: "Por cada 1,000 km²", jurisdiccion: "Jurisdicciones sanitarias" };
 const lista = (...x) => x.filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase());
 
 /* Mapas listos: punto de partida de lo general a lo específico. Solo cambian qué se muestra, nunca el diseño */
 const MAPAS = [
-  ["conteo", "Cuántas hay", "Unidades en cada municipio", { municipios: "concentracion", medida: "conteo" }],
-  ["tasa", "Cuántas hay según su población", "Por habitantes o derechohabientes", { municipios: "concentracion", medida: "tasa" }],
+  ["conteo", "Cuántas hay", "Unidades en cada municipio", { municipios: "concentracion", medida: "conteo", contar: "unidades" }],
+  ["tasa", "Cuántas hay según su población", "Por habitantes o derechohabientes", { municipios: "concentracion", medida: "tasa", contar: "unidades" }],
+  ["camas", "Cuántas camas hay", "Camas de hospital por cada mil personas", { municipios: "concentracion", medida: "tasa", contar: "camas", recursos: true }],
+  ["medicos", "Cuántos médicos hay", "Médicos por cada mil personas", { municipios: "concentracion", medida: "tasa", contar: "med", recursos: true }],
+  ["hospitales", "Dónde están los hospitales", "Puntos más grandes donde hay más camas", { municipios: "ninguno", puntos: true, segun: "camas", recursos: true }],
   ["puntos", "Dónde están", "Un punto por unidad, según su nivel", { municipios: "ninguno", puntos: true }],
   ["cobertura", "Qué zonas quedan lejos", "Área de 10 km alrededor de cada unidad", { municipios: "ninguno", puntos: true, cobertura: true }],
   ["vias", "Por dónde se llega", "Unidades, carreteras y casetas", { municipios: "ninguno", puntos: true, carreteras: "todas", casetas: true }],
   ["jurisdiccion", "Cómo se organizan", "Jurisdicciones sanitarias", { municipios: "jurisdiccion" }],
 ];
 const aplicaMapa = (m) => (p) => ({
-  ...p, municipios: m.municipios, medida: m.medida || p.medida,
-  puntos: { ...p.puntos, ver: !!m.puntos, ...(m.puntos ? { color: "nivel", tam: null } : {}) },
+  ...p, municipios: m.municipios, medida: m.medida || p.medida, contar: m.contar || p.contar,
+  puntos: { ...p.puntos, ver: !!m.puntos, ...(m.puntos ? { color: "nivel", tam: null, segun: m.segun || "igual" } : {}) },
   cobertura: { ...p.cobertura, ver: !!m.cobertura, ...(m.cobertura ? { km: 10, de: "todas" } : {}) },
   calor: { ...p.calor, ver: false },
   ref: { ...p.ref, carreteras: m.carreteras || "no", casetas: !!m.casetas, caminos: false },
 });
-const firmaMapa = (o) => JSON.stringify([o.municipios, o.municipios === "concentracion" && (o.medida === "derecho" ? "tasa" : o.medida), o.puntos.ver && o.puntos.color, o.cobertura.ver && [o.cobertura.km, o.cobertura.de], o.calor.ver, o.ref.carreteras, o.ref.casetas, o.ref.caminos]);
+const firmaMapa = (o) => JSON.stringify([o.municipios, o.municipios === "concentracion" && [o.medida === "derecho" ? "tasa" : o.medida, o.contar], o.puntos.ver && [o.puntos.color, o.puntos.segun], o.cobertura.ver && [o.cobertura.km, o.cobertura.de], o.calor.ver, o.ref.carreteras, o.ref.casetas, o.ref.caminos]);
 
-export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, filtrosTexto, activa }) {
+export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, recursos, filtrosTexto, activa }) {
   const [o, setO] = useState(leerLS);
   useEffect(() => { try { const { titulo, subtitulo, notas, ...resto } = o; localStorage.setItem(CLAVE_LS, JSON.stringify(resto)); } catch { /* sin almacenamiento */ } }, [o]);
   const cambia = (k, v) => setO((p) => ({ ...p, [k]: v }));
@@ -144,10 +151,12 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
   const pideTasa = o.municipios === "concentracion" && (o.medida === "tasa" || o.medida === "derecho");
   const grupo = useMemo(() => grupoDerecho(selInst), [selInst]);
   const baseTasa = o.medida === "derecho" && grupo ? "derecho" : "habitantes"; // sin institución comparable se usan todos los habitantes
+  const contar = recursos || !recursoPorId(o.contar) ? o.contar : "unidades"; // mientras llegan los recursos
   const [tipos, setTipos] = useState(null); // tipología de las unidades, para separar el programa IMSS-Bienestar
   const pideDet = pideTasa && necesitaDetalles(grupo, baseTasa);
   useEffect(() => { let vivo = true; if (activa && pideDet) cargarDetalles().then((d) => vivo && setTipos(d)).catch(() => aviso("No se pudo cargar el detalle de las unidades (¿sin internet?)")); return () => { vivo = false; }; }, [activa, pideDet, data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const tasa = useMemo(() => (pideTasa ? armarTasa({ pob, grupo, base: baseTasa, hospitales: o.tasaHosp, det: tipos }) : null), [pideTasa, pob, grupo, baseTasa, o.tasaHosp, tipos]);
+  const tasa = useMemo(() => (pideTasa ? armarTasa({ pob, grupo, base: baseTasa, contar, det: tipos }) : null), [pideTasa, pob, grupo, baseTasa, contar, tipos, recursos]); // eslint-disable-line react-hooks/exhaustive-deps
+  const med = useMemo(() => medida(contar), [contar, recursos]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (activa && pideTasa && !pob) poblacion().then(setPob).catch(() => aviso("No se pudo cargar la población (¿sin internet?)")); }, [activa, pideTasa, pob]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Marco Geoestadístico (INEGI): localidades, localidades rurales y AGEB, solo si se piden
@@ -260,15 +269,19 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
 
   // Títulos automáticos
   const ents = useMemo(() => [...new Set(filtrados.map((u) => u.ENTIDAD))], [filtrados]);
-  const que = o.municipios === "jurisdiccion" ? "Jurisdicciones sanitarias y establecimientos de salud" : pideTasa ? `${o.tasaHosp ? "Hospitales" : "Establecimientos de salud"} por cada ${o.tasaHosp ? "millón de" : "10 mil"} ${baseTasa === "derecho" ? grupo.nombre : "habitantes"}` : o.municipios === "concentracion" && o.medida === "densidad" ? "Establecimientos de salud por cada 1,000 km²" : o.municipios === "concentracion" ? "Concentración de establecimientos de salud" : o.calor.ver ? "Densidad de establecimientos de salud" : "Establecimientos de salud";
+  const nombreMed = contar === "unidades" ? "Establecimientos de salud" : med.nombre;
+  const recPuntos = o.puntos.ver && recursos ? recursoPorId(o.puntos.segun) : null;
+  const que = o.municipios === "jurisdiccion" ? "Jurisdicciones sanitarias y establecimientos de salud" : pideTasa && tasa ? `${nombreMed} ${tasa.unidad}` : o.municipios === "concentracion" && o.medida === "densidad" ? `${nombreMed} por cada 1,000 km²` : o.municipios === "concentracion" ? (contar === "unidades" ? "Concentración de establecimientos de salud" : `${nombreMed} por municipio`) : recPuntos ? `Establecimientos según ${recPuntos.id === "enf" ? "su" : "sus"} ${recPuntos.nombre.toLowerCase()}` : o.calor.ver ? "Densidad de establecimientos de salud" : "Establecimientos de salud";
   const tituloPara = (lugar) => (o.titulo === null ? `${que} · ${lugar}` : `${o.titulo} · ${lugar}`);
   const subtituloPara = (us) => o.subtitulo ?? `${us.length === 1 ? "1 unidad" : `${fmtN(us.length)} unidades`} en operación${(() => {
-    const n = tasa ? us.filter(tasa.cuenta).length : us.length; // con hospitales o sin el programa rural, la tasa cuenta menos unidades
+    if (o.municipios === "concentracion" && med.rec) { if (us.every((u) => (tasa || med).valor(u) === null)) return `, sin datos de ${med.varios}`; const n = us.reduce((s, u) => s + (tasa ? tasa.valor(u) : med.valor(u)), 0); return `, ${fmtN(n)} ${n === 1 ? med.uno : med.varios}`; }
+    if (recPuntos && o.municipios !== "concentracion") return `, ${fmtN(us.filter((u) => recursoDe(u, recPuntos.id) > 0).length)} con ${recPuntos.id === "enf" ? "personal de enfermería" : recPuntos.varios}`;
+    const n = tasa ? us.filter(tasa.cuenta).length : us.length; // con hospitales o sin las unidades rurales del IMSS, la tasa cuenta menos unidades
     return n === us.length ? "" : `, ${fmtN(n)} ${tasa.hospitales ? (n === 1 ? "hospital" : "hospitales") : "para derechohabientes"}`;
   })()}${filtrosTexto ? ` · ${filtrosTexto}` : ""} · CLUES, corte ${corte}`;
   const lugarActual = selMun.length === 1 ? `${titleCase(selMun[0].split("||")[1])}, ${nomEnt(selMun[0].split("||")[0])}` : selEnt.length === 1 ? nomEnt(selEnt[0]) : selEnt.length > 1 ? `${selEnt.length} entidades` : "México";
   const tituloAuto = `${que} · ${lugarActual}`;
-  const subtituloAuto = useMemo(() => subtituloPara(filtrados), [filtrados, filtrosTexto, corte, tasa, o.subtitulo]); // eslint-disable-line react-hooks/exhaustive-deps;
+  const subtituloAuto = useMemo(() => subtituloPara(filtrados), [filtrados, filtrosTexto, corte, tasa, med, recPuntos, o.municipios, o.subtitulo]); // eslint-disable-line react-hooks/exhaustive-deps;
 
   // Encuadre manual (arrastrar y acercar en la vista previa); se reinicia al cambiar el área
   const [vista, setVista] = useState(null);
@@ -283,10 +296,10 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
   const opc = useMemo(() => ({ ...o, ref: { ...o.ref, caminos: o.ref.caminos && usaDetalle }, titulo: o.titulo ?? tituloAuto, subtitulo: o.subtitulo ?? subtituloAuto, vista }), [o, tituloAuto, subtituloAuto, vista, usaDetalle]);
 
   const g = useMemo(
-    () => (geo ? { ...geo, unidades: filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc, tasa, paises, casetas } : null),
-    [geo, filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc, tasa, paises, casetas]
+    () => (geo ? { ...geo, unidades: filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc, tasa, med, recPuntos, paises, casetas } : null),
+    [geo, filtrados, selEnt, selMun, jurPorMun, seleccion, entCentros, corte, filtrosTexto, ref, logo, marco, munDet, rnc, tasa, med, recPuntos, paises, casetas]
   );
-  const claves = [o.encuadre, o.municipios, o.medida, o.metodo, o.clases, o.paleta, o.paletaCat, o.soloSeleccion, o.invertir, o.paletaPersonal, o.contornoJur.ver, o.det.salud, o.det.radio, o.contorno.modo];
+  const claves = [o.encuadre, o.municipios, o.medida, o.metodo, o.clases, o.paleta, o.paletaCat, o.soloSeleccion, o.invertir, o.paletaPersonal, o.contornoJur.ver, o.det.salud, o.det.radio, o.contorno.modo, contar, o.puntos.ver, o.puntos.segun];
   const prep = useMemo(() => (g ? preparar(g, opc) : null), [g, ...claves]); // eslint-disable-line react-hooks/exhaustive-deps
   const formato = FORMATOS.find((f) => f.id === o.formato) || FORMATOS[0];
 
@@ -480,6 +493,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
 
   // Color de los municipios: una sola decisión (antes eran dos controles separados)
   const colorMun = o.municipios === "concentracion" ? (pideTasa ? (baseTasa === "derecho" ? "derecho" : "tasa") : o.medida) : o.municipios;
+  const notaMedida = tasa && `${med.nombre} ${tasa.corto}${["camas", "med", "enf", "hospitales", "tac", "rm", "mast", "acel"].includes(med.id) ? " es la medida de la OCDE" : med.id === "unidades" ? " es la medida de la OMS" : ""}. ${med.rec ? "Un hospital atiende también a los municipios vecinos: una tasa baja no siempre es falta de atención." : "En municipios con poca población, una sola unidad eleva mucho la tasa."}`;
   const cambiaColorMun = (v) => setO((p) => ({ ...p, ...(v === "ninguno" || v === "jurisdiccion" ? { municipios: v } : { municipios: "concentracion", medida: v }) }));
   // Qué hay activo en cada sección: se muestra en su encabezado
   const en = {
@@ -530,10 +544,10 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
           <>
             <Seccion titulo="Empieza con un mapa listo" activa={!!mapaListo} estado={mapaListo ? mapaListo[1] : "Combinación propia"} {...abre("listos")}>
               <div role="group" aria-label="Mapas listos" className="grid grid-cols-2 gap-2">
-                {MAPAS.map(([k, t, d, m]) => {
+                {MAPAS.filter((x) => recursos || !x[3].recursos).map(([k, t, d, m]) => {
                   const si = mapaListo?.[0] === k;
                   return (
-                    <button key={k} type="button" aria-pressed={si} onClick={() => setO(aplicaMapa(k === "tasa" && grupo ? { ...m, medida: "derecho" } : m))} className={`min-w-0 rounded-lg border px-3 py-2.5 text-left transition-colors ${si ? "border-guinda bg-guinda/[0.07]" : "border-neutral-300 hover:border-neutral-500"}`}>
+                    <button key={k} type="button" aria-pressed={si} onClick={() => setO(aplicaMapa(m.medida === "tasa" && grupo ? { ...m, medida: "derecho" } : m))} className={`min-w-0 rounded-lg border px-3 py-2.5 text-left transition-colors ${si ? "border-guinda bg-guinda/[0.07]" : "border-neutral-300 hover:border-neutral-500"}`}>
                       <span className={`block text-[13px] font-bold leading-snug ${si ? "text-guindaDark" : "text-neutral-900"}`}>{t}</span>
                       <span className="mt-0.5 block text-xs leading-snug text-neutral-600">{d}</span>
                     </button>
@@ -544,8 +558,17 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
             </Seccion>
 
             <Seccion titulo="Color de los municipios" activa={o.municipios !== "ninguno"} estado={COLOR_MUN[colorMun]} {...abre("municipios")}>
+              {o.municipios === "concentracion" && (
+                <label className="block"><Etq>Qué se cuenta</Etq>
+                  <select value={contar} onChange={(e) => cambia("contar", e.target.value)} className={inputCls}>
+                    <option value="unidades">Unidades</option>
+                    <option value="hospitales">Hospitales</option>
+                    {recursos && GRUPOS_RECURSO.map((gr) => <optgroup key={gr} label={gr}>{RECURSOS.filter((x) => x.grupo === gr).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</optgroup>)}
+                  </select>
+                </label>
+              )}
               <OpcionesLista etiqueta="Color de los municipios" value={colorMun} onChange={cambiaColorMun} opciones={[
-                ["conteo", COLOR_MUN.conteo, "Cuántas unidades hay. Resalta los municipios más poblados."],
+                ["conteo", COLOR_MUN.conteo, "Cuántas hay. Resalta los municipios más poblados."],
                 ["tasa", COLOR_MUN.tasa, "Para comparar lugares de distinto tamaño. Es la forma usada entre países."],
                 ...(grupo ? [["derecho", COLOR_MUN.derecho, `Solo ${grupo.nombre}: a quienes atiende la institución elegida.`]] : []),
                 ["densidad", COLOR_MUN.densidad, "Qué tan juntas están en el territorio."],
@@ -554,14 +577,11 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
               ]} />
               {pideTasa && (
                 <>
-                  <div>
-                    <Etq>Qué se cuenta</Etq>
-                    <Opciones etiqueta="Qué se cuenta" value={o.tasaHosp ? "si" : "no"} onChange={(v) => cambia("tasaHosp", v === "si")} opciones={[["no", "Unidades por 10 mil"], ["si", "Hospitales por millón"]]} />
-                  </div>
-                  <Nota>{o.tasaHosp ? "Hospitales por millón es la medida de la OCDE." : "Unidades por 10 mil es la medida de la OMS."} En municipios con poca población, una sola unidad eleva mucho la tasa.</Nota>
+                  <Nota>{notaMedida}</Nota>
                   {baseTasa === "derecho" ? <Nota>{grupo.aviso}</Nota> : !grupo && <Nota>{pistaDerecho(selInst)}</Nota>}
                 </>
               )}
+              {o.municipios === "concentracion" && med.rec && <Nota>Recursos al cierre de 2025. Solo los reportan las instituciones públicas.</Nota>}
               {o.municipios === "concentracion" && (
                 <details className="group rounded-lg border border-neutral-200">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[13px] font-semibold text-neutral-800">Ajustar colores y rangos <ChevronDown className="text-neutral-500 transition-transform group-open:rotate-180" style={{ width: 15, height: 15 }} /></summary>
@@ -609,13 +629,22 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
               )}
             </Seccion>
 
-            <Seccion titulo="Unidades como puntos" activa={en.puntos} estado={!en.puntos ? "Ocultas" : `${fmtN(prep?.puntos.length ?? 0)}, ${o.puntos.color === "nivel" ? "color por nivel" : o.puntos.color === "institucion" ? "color por institución" : "un solo color"}`} {...abre("puntos")}>
+            <Seccion titulo="Unidades como puntos" activa={en.puntos} estado={!en.puntos ? "Ocultas" : `${fmtN(prep?.puntos.length ?? 0)}, ${o.puntos.color === "nivel" ? "color por nivel" : o.puntos.color === "institucion" ? "color por institución" : "un solo color"}${recPuntos ? `, tamaño según ${recPuntos.nombre.toLowerCase()}` : ""}`} {...abre("puntos")}>
               <Interruptor checked={o.puntos.ver} onChange={(v) => cambiaEn("puntos", "ver", v)}>Mostrar puntos</Interruptor>
               {o.puntos.ver && (
                 <>
                   <div><Etq>Color</Etq><Opciones etiqueta="Color de los puntos" value={o.puntos.color} onChange={(v) => cambiaEn("puntos", "color", v)} opciones={[["nivel", "Por nivel"], ["institucion", "Por institución"], ["unico", "Uno solo"]]} /></div>
                   {o.puntos.color === "unico" && <Colores label="Color" value={o.puntos.colorUnico} onChange={(c) => cambiaEn("puntos", "colorUnico", c)} colores={[C.guindaDark, C.dorado, "#235B4E", "#111827"]} libre />}
-                  <Deslizador label="Tamaño" value={tamPuntos(o, prep?.puntos.length ?? 0)} min={1} max={12} step={0.5} onChange={(v) => cambiaEn("puntos", "tam", v)} fmt={(v) => (o.puntos.tam == null ? `${v}, automático` : v)} />
+                  {recursos && (
+                    <label className="block"><Etq>Tamaño según</Etq>
+                      <select value={o.puntos.segun} onChange={(e) => setO((p) => ({ ...p, puntos: { ...p.puntos, segun: e.target.value, tam: null } }))} className={inputCls}>
+                        <option value="igual">Todos iguales</option>
+                        {GRUPOS_RECURSO.map((gr) => <optgroup key={gr} label={gr}>{RECURSOS.filter((x) => x.grupo === gr).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</optgroup>)}
+                      </select>
+                    </label>
+                  )}
+                  {recPuntos && <Nota>El área de cada punto crece con su cantidad. Solo aparecen las unidades que reportan {recPuntos.id === "enf" ? "personal de enfermería" : `algún ${recPuntos.uno}`.replace(/^algún (cama|ambulancia|incubadora)/, "alguna $1")}.</Nota>}
+                  <Deslizador label={recPuntos ? "Tamaño del mayor" : "Tamaño"} value={tamPuntos(o, prep?.puntos.length ?? 0, prep)} min={1} max={recPuntos ? 24 : 12} step={0.5} onChange={(v) => cambiaEn("puntos", "tam", v)} fmt={(v) => (o.puntos.tam == null ? `${v}, automático` : v)} />
                   <Deslizador label="Opacidad" value={o.puntos.opacidad} min={0.2} max={1} step={0.05} onChange={(v) => cambiaEn("puntos", "opacidad", v)} fmt={(v) => `${Math.round(v * 100)}%`} />
                   {o.puntos.color === "nivel" && <Interruptor checked={o.puntos.formas} onChange={(v) => cambiaEn("puntos", "formas", v)}>Forma distinta por nivel</Interruptor>}
                   <Interruptor checked={o.puntos.contorno} onChange={(v) => cambiaEn("puntos", "contorno", v)}>Contorno blanco</Interruptor>
