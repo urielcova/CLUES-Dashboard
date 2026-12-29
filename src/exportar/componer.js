@@ -307,6 +307,7 @@ export function componer(ctx, W, H, g, o, prep) {
   FAM_X = pila(fuentePorId(o.fuenteTexto));
   ESC_T = o.escalaTexto || 1;
   COLOR_T = o.colorTitulo || "#111827";
+  if (o.elementos.leyenda && !seccionesLeyenda(g, o, prep).length) o = { ...o, elementos: { ...o.elementos, leyenda: false } }; // sin nada que explicar, no queda un título suelto
   const u = Math.min(W, H) / 100; // unidad de diseño
   const m = (o.margenLienzo ?? 2.4) * u; // margen del lienzo
   const horizontal = W / H >= 1.15;
@@ -938,10 +939,12 @@ function dibujarPaises(ctx, R, u, g, pr, borde = true) {
   ctx.fillStyle = PAIS; ctx.fill();
   if (borde) { ctx.strokeStyle = PAIS_BORDE; ctx.lineWidth = 0.12 * u; ctx.stroke(); }
 }
-/* Nombre de cada país donde sí cabe: se recorre el recuadro por renglones y se busca el tramo del país (puede
-   salirse un poco al mar, nunca a otro país ni a México) sin chocar con lo ya dibujado */
+/* Nombre de cada país donde sí cabe, como en un mapamundi: mayúsculas finas y espaciadas, solo de referencia.
+   Se recorre el recuadro por renglones y se busca el tramo del país (puede salirse un poco al mar, nunca a otro país
+   ni a México) sin chocar con lo ya dibujado. Los países chicos usan una letra menor */
+const NOMBRE_LARGO = { "Estados Unidos": "Estados Unidos de América" };
+const espaciado = (t) => [...t.toLocaleUpperCase("es")].join("\u200A");
 function nombresPaises(ctx, R, u, g, pr, ocupado) {
-  const px = 1.5 * u, alto = px * 1.3 * ESC_T, filas = Math.min(60, Math.floor(R.h / alto));
   const zonas = [...paisesVisibles(g, pr, R).map((p) => ({ nombre: p.nombre, anillos: p.anillos })), { nombre: null, anillos: g.entFC.features.flatMap((f) => f.geometry.coordinates.flat()) }];
   for (const z of zonas) z.xy = z.anillos.map((r) => r.map(([x, y]) => pr(x, y)));
   const cruces = (z, y) => { // tramos [x0, x1] del renglón dentro del territorio
@@ -952,30 +955,43 @@ function nombresPaises(ctx, R, u, g, pr, ocupado) {
     for (let i = 0; i + 1 < xs.length; i += 2) t.push([Math.max(R.x, xs[i]), Math.min(R.x + R.w, xs[i + 1])]);
     return t.filter(([a, b]) => b > a);
   };
-  const renglones = [];
-  for (let i = 0; i < filas; i++) { const y = R.y + alto * (i + 0.75); if (y + alto / 2 < R.y + R.h) renglones.push([y, zonas.map((z) => [y - alto * 0.4, y, y + alto * 0.4].map((yy) => cruces(z, yy)))]); }
-  ctx.font = fuente(px, 600);
-  zonas.forEach((z, n) => {
-    if (!z.nombre) return;
-    const w = ctx.measureText(z.nombre).width + 1.2 * u;
-    const cand = [];
-    for (const [y, porZona] of renglones)
+  const porTam = new Map(); // los renglones dependen del tamaño de la letra
+  const renglonesDe = (px) => {
+    if (!porTam.has(px)) {
+      const alto = px * 1.3 * ESC_T, filas = Math.min(80, Math.floor(R.h / alto)), rs = [];
+      for (let i = 0; i < filas; i++) { const y = R.y + alto * (i + 0.75); if (y + alto / 2 < R.y + R.h) rs.push([y, zonas.map((z) => [y - alto * 0.4, y, y + alto * 0.4].map((yy) => cruces(z, yy)))]); }
+      porTam.set(px, rs);
+    }
+    return porTam.get(px);
+  };
+  const intentar = (n, texto, px, minimo) => {
+    const alto = px * 1.3 * ESC_T;
+    ctx.font = fuente(px, 500);
+    const w = ctx.measureText(texto).width + 1.2 * u, cand = [];
+    for (const [y, porZona] of renglonesDe(px))
       for (const [a, b] of porZona[n][1]) {
         const cx = (a + b) / 2, holgura = (b - a) / w;
-        if (holgura < 0.45) continue;
+        if (holgura < minimo) continue;
         const c = [cx - w / 2, y - alto / 2, cx + w / 2, y + alto / 2];
         if (c[0] < R.x || c[2] > R.x + R.w) continue;
         if (porZona.some((tres, m) => m !== n && tres.some((ts) => ts.some(([p, q]) => p < c[2] && q > c[0])))) continue;
         if (ocupado.some((q) => c[0] < q[2] && c[2] > q[0] && c[1] < q[3] && c[3] > q[1])) continue;
         cand.push({ h: Math.min(holgura, 1.4), cx, y, c });
       }
-    if (!cand.length) return;
+    if (!cand.length) return false;
     // de los lugares posibles, el más holgado también hacia arriba y hacia abajo
     for (const k of cand) k.p = k.h + 0.12 * cand.filter((q) => Math.abs(q.y - k.y) < alto * 3.5 && Math.abs(q.cx - k.cx) < w * 1.5).length;
     const mejor = cand.reduce((a, b) => (b.p > a.p + 0.01 ? b : a));
     ocupado.push(mejor.c);
-    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#756c5e";
-    ctx.fillText(z.nombre, mejor.cx, mejor.y);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#857b6b";
+    ctx.fillText(texto, mejor.cx, mejor.y);
+    return true;
+  };
+  zonas.forEach((z, n) => {
+    if (!z.nombre) return;
+    const largo = NOMBRE_LARGO[z.nombre], corto = espaciado(z.nombre);
+    if (largo && intentar(n, espaciado(largo), 1.25 * u, 1)) return;
+    [1.25, 1.05, 0.9].some((k) => intentar(n, corto, k * u, 0.45));
   });
 }
 function trazarLineas(ctx, features, pr) {

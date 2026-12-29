@@ -7,13 +7,21 @@ import { VIAS_RNC, crearCapaMarco } from "./capaMarco";
 import { ICO_EXPAND, ICO_GMAPS, ICO_LOCATE, makePin, popupHtml, popupOpts } from "./leaflet";
 import { claveLugar, esc, fmtN, fold, titleCase, normEntidad } from "../util";
 
-const PAISES_LBL = [["Estados Unidos", 31.1, -98.4], ["Guatemala", 15.3, -90.4], ["Honduras", 14.8, -86.7], ["Cuba", 21.6, -78.6], ["Belice", 17.1, -88.1], ["El Salvador", 13.4, -88.9], ["Nicaragua", 12.8, -85.1]];
+// Países vecinos: nombre, desde qué zoom y lugares posibles (el primero que esté libre)
+const PAISES_LBL = [
+  ["Estados Unidos de América", 0, [[33.4, -98.5], [31.6, -99.2], [35.5, -98.5], [38, -98], [41, -98]]],
+  ["Guatemala", 4, [[15.5, -90.4], [14.9, -90.6]]], ["Honduras", 4, [[14.8, -86.7]]], ["Cuba", 5, [[21.6, -78.6]]],
+  ["Belice", 5, [[17.1, -88.5]]], ["Nicaragua", 5, [[12.8, -85.1]]], ["El Salvador", 6, [[13.7, -88.9]]],
+];
 
-export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, pickMode, onPick, entidades = [], municipios = [], onTilesStatus, tilesOk, onDetalle, onMapReady, onLocate, ampliado, onAmpliar, onPopup, sombra, puntosZona = [], geoKey = "", onVista, visible = true }) {
+export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, pickMode, onPick, entidades = [], municipios = [], onTilesStatus, tilesOk, onDetalle, onMapReady, onLocate, ampliado, onAmpliar, onPopup, sombra, puntosZona = [], geoKey = "", onVista, onCapas, visible = true }) {
   const [entFC, setEntFC] = useState(null);
   const [munFC, setMunFC] = useState(null);
   const [zoom, setZoom] = useState(5);
   const [vista, setVista] = useState(0);
+  // A nivel país, «Calles» muestra nuestro mapa base: OpenStreetMap trae los nombres dibujados en la imagen, varios en inglés
+  const [enCalles, setEnCalles] = useState(true);
+  const pais = enCalles && zoom < 6, propio = tilesOk === false || pais;
   const [capas, setCapas] = useState({ vias: false, casetas: false }); // Red Nacional de Caminos, encima de cualquier mapa base
   const pendiente = useRef(null); // acción a ejecutar cuando el mapa vuelva a ser visible
   const setEntF = useMemo(() => new Set(entidades.map((e) => fold(e))), [entidades]);
@@ -111,7 +119,8 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
       [`Carreteras y caminos<span class="clues-capa-nota">${[[0, "cuota"], [1, "federal"], [2, "estatal"], [5, "camino"]].map(([c, t]) => `<i style="background:${VIAS_RNC[c][1]}"></i>${t}`).join(" ")}</span>`]: capaVias,
       "Casetas de cobro": capaCasetas,
     }, { position: "topright", collapsed: true }).addTo(map);
-    map.on("baselayerchange", (e) => { if (e.layer === soloInegi) { clearTimeout(tDet); onTilesStatus(false, "manual"); } else vigilar(); });
+    lyr.current.calles = calles;
+    map.on("baselayerchange", (e) => { setEnCalles(e.layer === calles); if (e.layer === soloInegi) { clearTimeout(tDet); onTilesStatus(false, "manual"); } else vigilar(); });
     L.control.scale({ imperial: false, position: "bottomleft", maxWidth: 110 }).addTo(map);
 
     // ---- Controles de orientación: mi ubicación, ampliar y Google Maps
@@ -236,15 +245,22 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     if (tilesOk === false && !map.hasLayer(capaVias)) { capaVias.addTo(map); lyr.current.viasAuto = true; }
     else if (tilesOk === true && lyr.current.viasAuto) map.removeLayer(capaVias);
   }, [L, tilesOk]);
+  // Cuántas capas extra pidió la persona (las que el mapa INEGI enciende solo no cuentan)
+  useEffect(() => {
+    const n = (capas.vias && !lyr.current.viasAuto) + capas.casetas, b = mapRef.current?.getContainer().querySelector(".leaflet-control-layers");
+    if (b) { if (n) b.dataset.n = n; else delete b.dataset.n; }
+    onCapas?.(+n);
+  }, [L, capas, tilesOk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Municipios INEGI: se cargan al elegir una entidad o al acercarse (zoom ≥ 8)
   const verMunicipios = setEntF.size > 0 || setMunF.size > 0 || zoom >= 8;
   const [localidades, setLocalidades] = useState(null);
   useEffect(() => {
-    if (tilesOk !== false || localidades) return;
+    if (!propio || localidades) return;
     if (!lyr.current.refHecha && lyr.current.cargarReferencia) { lyr.current.refHecha = true; lyr.current.cargarReferencia(); lyr.current.cargarPaises().catch(() => {}); }
     capaReferencia().then((R) => setLocalidades(R.localidades));
-  }, [tilesOk, localidades]);
+  }, [propio, localidades]);
+  useEffect(() => { lyr.current.calles?.setOpacity(pais ? 0 : 1); }, [L, pais]);
 
   // Etiquetas propias (solo cuando no hay mapa de calles): entidades a zoom bajo, municipios visibles a zoom ≥ 9
   useEffect(() => {
@@ -254,7 +270,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     const poner = () => {
       etiquetas.clearLayers();
       const z = map.getZoom();
-      if (tilesOk !== false || z >= 8) return; // desde zoom 8 los nombres los dibuja el mapa base INEGI (capaMarco)
+      if (!propio || z >= 8) return; // desde zoom 8 los nombres los dibuja el mapa base INEGI (capaMarco)
       const lugares = colocador(map, lyr.current.puntos), b = map.getBounds().pad(0.1);
       const lbl = (lat, lng, txt, cls, ancho, lejos) => {
         if (!b.contains([lat, lng])) return false;
@@ -263,11 +279,11 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
         return !!c;
       };
       if (z < 7) {
-        // nombre corto; si dos chocan queda la entidad más extensa (las demás aparecen al acercarse)
+        // nombre corto; a nivel país solo en su lugar. Si dos chocan queda la entidad más extensa (las demás aparecen al acercarse)
         const area = (i) => { const c = lyr.current.cajasEnt?.[i]; return c ? (c[3] - c[1]) * (c[4] - c[2]) : 0; };
         for (const i of ENT_CENTROS.map((_, k) => k).sort((a, b) => area(b) - area(a)))
-          lbl(...ENT_CENTROS[i], ENT_NOMBRES[i] === "MEXICO" ? "Edo. de México" : titleCase(normEntidad(ENT_NOMBRES[i])), "clues-lbl clues-lbl-ent", 7.4, z < 6 ? 16 : 32);
-        for (const [txt, la, lo] of PAISES_LBL) lbl(la, lo, txt, "clues-lbl clues-lbl-pais", 7.4, 8);
+          lbl(...ENT_CENTROS[i], ENT_NOMBRES[i] === "MEXICO" ? "Edo. de México" : titleCase(normEntidad(ENT_NOMBRES[i])), "clues-lbl clues-lbl-ent", 7.4, z < 6 ? 0 : 32);
+        for (const [txt, desde, lugaresP] of PAISES_LBL) if (z >= desde) lugaresP.some(([la, lo]) => lbl(la, lo, txt.toLocaleUpperCase("es"), "clues-lbl clues-lbl-pais", 8.6, 0));
       } else if (localidades) {
         // Localidades (centro de sus unidades CLUES verificadas), por importancia
         let n = 0;
@@ -283,7 +299,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     map.on("clues:puntos", poner);
     return () => map.off("clues:puntos", poner);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [L, tilesOk, zoom, vista, localidades, setEntF, entFC]);
+  }, [L, propio, zoom, vista, localidades, setEntF, entFC]);
   useEffect(() => { if (verMunicipios && !munFC) municipiosGeo().then(setMunFC); }, [verMunicipios, munFC]);
 
   // Sombreado fuera del área filtrada: un polígono del mundo con "huecos" en la zona seleccionada
@@ -321,7 +337,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
     if (munFC && verMunicipios) {
       // capas cacheadas: una por entidad (se construyen la primera vez y se reutilizan)
       const cache = (lyr.current.munCache ??= new Map());
-      const estilo = { color: tilesOk !== false ? C.guindaDark : "#b3a294", weight: 0.8, opacity: tilesOk !== false ? 0.45 : 0.9, fill: false, dashArray: tilesOk !== false ? null : "3 3" };
+      const estilo = { color: !propio ? C.guindaDark : "#b3a294", weight: 0.8, opacity: !propio ? 0.45 : 0.9, fill: false, dashArray: !propio ? null : "3 3" };
       const ents = setEntF.size ? [...setEntF] : [...new Set(munFC.features.map((f) => fold(f.properties.ent || "")))];
       for (const ent of ents) {
         let capa = cache.get(ent);
@@ -341,7 +357,7 @@ export function MapaClues({ L, filtrados, nearest, userPos, distancias, focus, p
       L.geoJSON({ type: "FeatureCollection", features: f }, { renderer: vec, interactive: false, style: { color: C.guinda, weight: 2.5, dashArray: "6 4", fillColor: C.dorado, fillOpacity: 0.16 } }).addTo(resaltado);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [L, entFC, munFC, setEntF, setMunF, verMunicipios, tilesOk]);
+  }, [L, entFC, munFC, setEntF, setMunF, verMunicipios, propio]);
 
   // Puntos: solo los de la zona que el usuario pidió ver ("Ver CLUES en esta zona")
   useEffect(() => { lyr.current.puntos?.setRows(puntosZona); }, [L, puntosZona]);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { LocateFixed, Filter, RotateCcw, X, Crosshair, Database, Search, AlertTriangle, Loader2, Navigation, MousePointerClick, MapPinOff, ChevronDown, ChevronRight, Route, Map as MapIcon, Target, FileText, ShieldCheck, Download, UploadCloud, Home, List as ListIcon, Eye, Presentation } from "lucide-react";
+import { LocateFixed, Filter, RotateCcw, X, Crosshair, Database, Search, AlertTriangle, Loader2, Navigation, MousePointerClick, MapPinOff, ChevronDown, ChevronRight, Route, Map as MapIcon, Target, FileText, ShieldCheck, Download, UploadCloud, Home, List as ListIcon, Presentation } from "lucide-react";
 import CREDITOS from "./creditos.json";
 import { ExportarMapa } from "./exportar/ExportarMapa";
 import { Cabecera, PieInstituciones } from "./componentes/Cabecera";
@@ -16,6 +16,8 @@ import { MapaClues } from "./mapa/MapaClues";
 import { NIVELES } from "./mapa/capaPuntos";
 import { fijarOrigen, urlComoLlegar, urlVerEnMaps } from "./mapa/leaflet";
 import { fmtKm, fmtN, fold, guardarArchivo, haversineKm, nomEnt, titleCase, uniqSorted } from "./util";
+
+const SOMBRA = { activa: true, color: "#1f2937", opacidad: 0.4 }; // valores de fábrica del sombreado
 
 export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo, onVolverPublicado }) {
   // Filtros de selección múltiple (arreglos vacíos = sin filtro)
@@ -42,11 +44,11 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
   const [detalle, setDetalle] = useState(null);
   const [ampliado, setAmpliado] = useState(false);
   const [avisoCalles, setAvisoCalles] = useState(true);
-  const [sombra, setSombra] = useState(() => {
-    const def = { activa: true, color: "#1f2937", opacidad: 0.4 };
-    try { return { ...def, ...JSON.parse(localStorage.getItem("clues-sombra") || "{}") }; } catch { return def; }
-  });
-  useEffect(() => { try { localStorage.setItem("clues-sombra", JSON.stringify(sombra)); } catch { /* sin almacenamiento */ } }, [sombra]);
+  const [sombra, setSombra] = useState(SOMBRA);
+  // Las versiones anteriores recordaban ajustes entre visitas; ahora siempre se empieza con los de fábrica
+  useEffect(() => { try { for (const k of Object.keys(localStorage)) if (k === "clues-sombra" || k.startsWith("clues-exportar")) localStorage.removeItem(k); } catch { /* sin almacenamiento */ } }, []);
+  const [nAjustes, setNAjustes] = useState(0); // en «Mapear»
+  const [nCapas, setNCapas] = useState(0); // capas extra del mapa interactivo
   const [panelSombra, setPanelSombra] = useState(false);
   const [panelCatalogo, setPanelCatalogo] = useState(false);
   const [popupAbierto, setPopupAbierto] = useState(false);
@@ -310,6 +312,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
   const nFiltros = selEnt.length + selMun.length + selInst.length + selNiv.length + selCal.length + nRec + (texto ? 1 : 0);
 
   const hayFiltros = nFiltros > 0;
+  const nMapa = (userPos ? 1 : 0) + (zona ? 1 : 0) + nCapas + (Object.keys(SOMBRA).some((k) => sombra[k] !== SOMBRA[k]) ? 1 : 0);
   const [esMovilAhora, setEsMovilAhora] = useState(() => esMovil());
   useEffect(() => { const f = () => setEsMovilAhora(esMovil()); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
   const vista = !esMovilAhora && vistaSel === "filtros" ? "resumen" : vistaSel;
@@ -603,6 +606,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
             {[["resumen", "Resumen", Home, ""], ["mapa", "Mapa", MapIcon, zona ? <>{fmtN(enZona.length)}<span className="hidden xl:inline"> en la zona</span></> : ""], ["lista", "Lista", ListIcon, fmtN(lista.length)], ["exportar", "Mapear", Presentation, ""]].map(([k, t, Ic, extra]) => (
               <button key={k} role="tab" data-k={k} tabIndex={vistaMain === k ? 0 : -1} aria-selected={vistaMain === k} onClick={() => irA(k)} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-bold transition-colors" style={vistaMain === k ? { background: C.guinda, color: "#fff" } : { color: C.guinda }}>
                 <Ic style={{ width: 17, height: 17 }} /> {t}
+                {(k === "mapa" ? nMapa : k === "exportar" ? nAjustes : 0) > 0 && <span title="Ajustes activos" className={`grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${vistaMain === k ? "bg-dorado text-tinta" : "bg-guinda text-white"}`}>{k === "mapa" ? nMapa : nAjustes}</span>}
                 {extra && <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={vistaMain === k ? { background: "rgba(255,255,255,0.2)" } : { background: "#f4ebe7" }}>{extra}</span>}
               </button>
             ))}
@@ -784,7 +788,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                         style={{ accentColor: C.guinda }}
                         aria-label="Opacidad del sombreado"
                       />
-                      <button onClick={() => setSombra({ activa: true, color: "#1f2937", opacidad: 0.4 })} className="mt-2 text-[11px] font-semibold text-neutral-500 underline">Restablecer</button>
+                      <button onClick={() => setSombra(SOMBRA)} className="mt-2 text-[11px] font-semibold text-neutral-500 underline">Restablecer</button>
                     </div>
                   )}
                 </div>
@@ -804,35 +808,27 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                       <button onClick={() => setAvisoCalles(false)} className="shrink-0 rounded p-0.5 text-neutral-400 hover:text-guinda" aria-label="Ocultar aviso"><X style={{ width: 14, height: 14 }} /></button>
                   </div>
                 )}
-                {!ampliado && !nearest && !pickMode && !popupAbierto && (
-                  <button onClick={buscarCercana} className="pointer-events-auto flex items-center gap-2 rounded-full bg-dorado py-2.5 pl-3 pr-3.5 text-[13px] font-bold text-tinta shadow-md ring-2 ring-white lg:hidden">
-                    {geo.status === "loading" ? <Loader2 className="animate-spin" style={{ width: 18, height: 18 }} /> : <LocateFixed style={{ width: 18, height: 18 }} />} Cerca de mí
-                  </button>
-                )}
-                {L && !pickMode && !popupAbierto && filtrados.length > 0 && (
-                  <div className="flex flex-col items-center gap-1">
-                    {!zona || (zonaVieja && enVista > LIMITE_ZONA) ? (
-                      <>
-                        {!zona && enVista > LIMITE_ZONA && (
-                          <span className="rounded-full bg-white/95 px-2.5 py-1 text-center text-[11px] font-medium text-neutral-700 shadow-sm">Acércate a tu zona para ver el detalle</span>
-                        )}
-                        <button
-                          onClick={verZona}
-                          disabled={!enVista}
-                          className="pointer-events-auto flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold text-white shadow-[0_8px_22px_-6px_rgba(107,28,53,0.7)] transition disabled:opacity-60"
-                          style={{ background: C.guinda }}
-                        >
-                          <Eye style={{ width: 17, height: 17 }} />
-                          {zona ? "Cargar esta vista" : "Ver CLUES aquí"}
-                          <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs tabular-nums">{fmtN(enVista)}</span>
+                {L && !pickMode && !popupAbierto && (filtrados.length > 0 || !nearest) && (
+                  <div data-tapa className={`pointer-events-auto w-full max-w-sm rounded-xl bg-white p-2 shadow-lg ring-1 ring-black/10 lg:w-auto ${filtrados.length ? "" : "lg:hidden"}`}>
+                    {!zona && enVista > LIMITE_ZONA && <p className="pb-1.5 text-center text-xs leading-snug text-neutral-600">Acércate a tu zona para ver el detalle</p>}
+                    <div className="flex items-stretch gap-2">
+                      {!nearest && !ampliado && (
+                        <button type="button" onClick={buscarCercana} className="flex min-h-[46px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-guinda/30 px-2 text-[13px] font-bold leading-tight text-guinda hover:bg-guinda/5 lg:hidden">
+                          {geo.status === "loading" ? <Loader2 className="shrink-0 animate-spin" style={{ width: 17, height: 17 }} /> : <LocateFixed className="shrink-0" style={{ width: 17, height: 17 }} />} Cerca de mí
                         </button>
-                      </>
-                    ) : (
-                      <span className="pointer-events-auto flex items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-guinda shadow-md ring-1 ring-black/5">
-                        <Eye style={{ width: 14, height: 14 }} /> {fmtN(enZona.length)} CLUES en esta vista
-                        <button onClick={ocultarZona} className="rounded-full p-0.5 text-neutral-400 hover:text-guinda" aria-label="Ocultar CLUES del mapa"><X style={{ width: 14, height: 14 }} /></button>
-                      </span>
-                    )}
+                      )}
+                      {filtrados.length > 0 && (!zona || (zonaVieja && enVista > LIMITE_ZONA) ? (
+                        <button type="button" onClick={verZona} disabled={!enVista} className="flex min-h-[46px] min-w-0 flex-1 flex-col items-center justify-center rounded-lg bg-guinda px-3 text-[13px] font-bold leading-tight text-white hover:bg-guindaDark disabled:opacity-60 lg:px-8">
+                          {zona ? "Cargar esta vista" : "Ver CLUES aquí"}
+                          <span className="mt-0.5 text-[11px] font-medium tabular-nums text-white/90">{fmtN(enVista)} {enVista === 1 ? "unidad" : "unidades"}</span>
+                        </button>
+                      ) : (
+                        <div className="flex min-h-[46px] min-w-0 flex-1 items-center gap-1 rounded-lg bg-guinda/[0.07] pl-3 text-guindaDark">
+                          <p className="min-w-0 flex-1 text-[13px] font-bold leading-tight tabular-nums">{fmtN(enZona.length)}<span className="block whitespace-nowrap text-[11px] font-medium">CLUES aquí</span></p>
+                          <button type="button" onClick={ocultarZona} className="grid h-11 w-10 shrink-0 place-items-center rounded-lg text-neutral-600 hover:bg-guinda/10 hover:text-guinda" aria-label="Ocultar CLUES del mapa" title="Ocultar CLUES del mapa"><X style={{ width: 16, height: 16 }} /></button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
                 {nearest && !pickMode && !popupAbierto && (
@@ -884,6 +880,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
                   ampliado={ampliado}
                   onAmpliar={alternarPantallaCompleta}
                   sombra={sombra}
+                  onCapas={setNCapas}
                 />
               ) : (
                 <div className="grid h-full place-items-center bg-fondo text-sm text-neutral-500">
@@ -948,7 +945,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
           </section>
 
           <section className={vistaMain === "exportar" ? "" : "hidden"} aria-label="Exportar mapa para presentación">
-            <ExportarMapa data={data} filtrados={filtrados} selEnt={selEnt} selMun={selMun} selInst={selInst} corte={catalogo.corte} recursos={recursos} filtrosTexto={filtrosTexto} activa={vistaMain === "exportar"} />
+            <ExportarMapa data={data} filtrados={filtrados} selEnt={selEnt} selMun={selMun} selInst={selInst} corte={catalogo.corte} recursos={recursos} filtrosTexto={filtrosTexto} activa={vistaMain === "exportar"} onAjustes={setNAjustes} />
           </section>
 
           {vistaMain !== "mapa" && <PieInstituciones selInst={selInst} setSelInst={setSelInst} instituciones={optInstN} />}
@@ -982,14 +979,14 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
               {[
                 ["Resumen", Home, "resumen", 0],
                 ["Filtros", Filter, "filtros", nFiltros],
-                ["Mapa", MapIcon, "mapa", 0],
+                ["Mapa", MapIcon, "mapa", nMapa],
                 ["Lista", ListIcon, "lista", 0],
-                ["Mapear", Presentation, "exportar", 0],
+                ["Mapear", Presentation, "exportar", nAjustes],
               ].map(([t, Ic, k, badge]) => (
                 <button key={t} onClick={() => irA(k)} aria-current={vista === k ? "page" : undefined} className="relative flex min-w-0 flex-col items-center gap-0.5 pb-2 pt-2 text-[10.5px] font-semibold" style={{ color: vista === k ? C.guinda : "#737373" }}>
                   <span className={`absolute inset-x-3 top-0 h-0.5 rounded-full ${vista === k ? "bg-guinda" : "bg-transparent"}`} />
                   <span className="relative"><Ic style={{ width: 22, height: 22 }} />
-                    {badge > 0 && <span className="absolute -right-2.5 -top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: C.guinda }}>{badge}</span>}
+                    {badge > 0 && <span className="absolute -right-2.5 -top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: C.guinda }}>{badge}<span className="sr-only">{k === "filtros" ? (badge === 1 ? " filtro activo" : " filtros activos") : badge === 1 ? " ajuste activo" : " ajustes activos"}</span></span>}
                   </span>
                   <span className="max-w-full truncate">{t}</span>
                 </button>

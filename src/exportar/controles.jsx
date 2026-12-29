@@ -4,8 +4,11 @@ import { ChevronDown } from "lucide-react";
 
 export const inputCls = "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-800 outline-none focus:border-guinda focus:ring-2 focus:ring-guinda/20";
 
+/* Número de ajustes hechos (nada si no hay) */
+export const Insignia = ({ n, className = "" }) => (n > 0 ? <span title={n === 1 ? "1 ajuste activo" : `${n} ajustes activos`} className={`grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-guinda px-1 text-[10px] font-bold leading-none tabular-nums text-white ${className}`}>{n}</span> : null);
+
 /* Renglón desplegable: el estado (qué está activo) se lee sin abrirlo */
-export function Seccion({ titulo, estado, activa = false, abierta, onToggle, children }) {
+export function Seccion({ titulo, estado, activa = false, n = 0, abierta, onToggle, children }) {
   const ref = useRef(null), previa = useRef(abierta);
   useEffect(() => {
     // al abrir una se cierra la anterior: que el encabezado tocado no se salga de la pantalla
@@ -19,6 +22,7 @@ export function Seccion({ titulo, estado, activa = false, abierta, onToggle, chi
           <span className="block text-sm font-bold text-neutral-900">{titulo}</span>
           {estado && <span className={`mt-0.5 block text-xs leading-snug ${activa ? "font-semibold text-guinda" : "text-neutral-600"}`}>{estado}</span>}
         </span>
+        <Insignia n={n} />
         <ChevronDown className={`shrink-0 text-neutral-500 transition-transform ${abierta ? "rotate-180" : ""}`} style={{ width: 16, height: 16 }} />
       </button>
       {abierta && <div className="space-y-4 px-4 pb-5 pt-1">{children}</div>}
