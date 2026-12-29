@@ -81,3 +81,60 @@ export const paletaSec = (id, personal, inv) => {
   return inv ? { ...p, c: [...p.c].reverse() } : p;
 };
 export const paletaCat = (id) => PALETAS_CATEGORICAS.find((p) => p.id === id) || PALETAS_CATEGORICAS[0];
+
+/* ---- Colores para zonas (jurisdicciones): ninguno se repite dentro del área y las vecinas contrastan ---- */
+const okLab = ([r, g, b]) => {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+};
+const lineal = (h) => hex(h).map((v) => (v /= 255, v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+// deuteranopia, la forma más común de daltonismo (Machado et al., 2009)
+const deutan = ([r, g, b]) => [0.367322 * r + 0.860646 * g - 0.227968 * b, 0.280085 * r + 0.672501 * g + 0.047413 * b, -0.01182 * r + 0.04294 * g + 0.968881 * b].map((v) => Math.min(1, Math.max(0, v)));
+const memoLab = new Map();
+const vista = (h) => { if (!memoLab.has(h)) { const c = lineal(h); memoLab.set(h, [okLab(c), okLab(deutan(c))]); } return memoLab.get(h); };
+/* Qué tan distintos se ven dos colores (0 = iguales; por debajo de 0.08 se confunden) */
+export const distancia = (a, b) => {
+  const [p, pd] = vista(a), [q, qd] = vista(b), d = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+  return Math.min(d(p, q), 1.6 * d(pd, qd));
+};
+const FONDO_MAPA = ["#d1d3d6", "#e3eff6"]; // gris de fuera del área y mar: una zona no debe confundirse con ellos
+const mezcla = (h, con, t) => { const a = hex(h), b = hex(con); return aHex(a.map((v, i) => v + (b[i] - v) * t)); };
+const MAX_ZONAS = 20;
+/* Colores de la paleta que sí se distinguen entre sí; si hacen falta más, tonos claros y oscuros de la misma paleta y, al final, colores de otras */
+export function coloresDistintos(base, n) {
+  const sirve = (c) => vista(c)[0][0] > 0.33 && vista(c)[0][0] < 0.95 && FONDO_MAPA.every((f) => distancia(c, f) > 0.06);
+  const r = [];
+  const lejos = (c) => r.reduce((m, x) => Math.min(m, distancia(c, x)), 1);
+  for (const c of base) if (sirve(c) && lejos(c) >= 0.08) r.push(c);
+  const tonos = base.flatMap((c) => [0.3, 0.5, 0.65].map((t) => mezcla(c, "#ffffff", t)).concat([0.25, 0.4].map((t) => mezcla(c, "#000000", t)))).filter(sirve);
+  const otras = PALETAS_CATEGORICAS.flatMap((p) => p.c).filter(sirve);
+  for (const [lista, minimo] of [[tonos, 0.085], [otras, 0]])
+    while (r.length < n) {
+      const [d, c] = lista.reduce((m, x) => { const k = lejos(x); return k > m[0] ? [k, x] : m; }, [0, null]);
+      if (!c || d < minimo) break;
+      r.push(c);
+    }
+  return r;
+}
+/* Un color por zona. vecinas[i] = conjunto de índices de las zonas que colindan con i */
+export function colorearZonas(base, vecinas) {
+  const n = vecinas.length, pool = coloresDistintos(base, Math.min(n, MAX_ZONAS)), usos = pool.map(() => 0), col = Array(n).fill(-1);
+  const contraste = (i, c) => { let m = 0.4; for (const j of vecinas[i]) if (col[j] >= 0) m = Math.min(m, distancia(pool[c], pool[col[j]])); return m; };
+  // primero las que más vecinas tienen; se usa cada color una vez antes de repetir alguno
+  for (const i of [...Array(n).keys()].sort((a, b) => vecinas[b].size - vecinas[a].size || a - b)) {
+    let mejor = 0, puntos = -Infinity;
+    pool.forEach((_, c) => { const k = contraste(i, c), v = (k < 0.08 ? -9 : 0) + k - usos[c]; if (v > puntos + 1e-9) { puntos = v; mejor = c; } });
+    col[i] = mejor; usos[mejor]++;
+  }
+  // intercambios que aumentan el contraste entre vecinas
+  if (n <= 2 * MAX_ZONAS)
+    for (let vuelta = 0, mueve = true; mueve && vuelta < 12; vuelta++) {
+      mueve = false;
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const antes = Math.min(contraste(i, col[i]), contraste(j, col[j]));
+        [col[i], col[j]] = [col[j], col[i]];
+        if (Math.min(contraste(i, col[i]), contraste(j, col[j])) > antes + 1e-6) mueve = true; else [col[i], col[j]] = [col[j], col[i]];
+      }
+    }
+  return col.map((c) => pool[c]);
+}

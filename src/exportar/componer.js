@@ -6,7 +6,7 @@ import { claveDeUnidad } from "../datos";
 import { filaDe, recursoDe } from "../recursos";
 import { claveLugar, fold, nomEnt, titleCase, fmtN } from "../util";
 import { claseDe, clasificar } from "./clasificar";
-import { esOscuro, paletaCat, paletaSec, rampa } from "./paletas";
+import { colorearZonas, esOscuro, paletaCat, paletaSec, rampa } from "./paletas";
 
 /* Fuentes disponibles (Google Fonts, licencia libre; las de sistema no se descargan) */
 export const FUENTES = [
@@ -145,33 +145,12 @@ export function preparar(g, o) {
     if ([...valor.values()].some(Number.isNaN)) leyendaMun.push({ color: "#c9c9c9", texto: tasa?.der ? "Sin dato de derechohabientes" : "Sin dato de población" });
     tituloMun = tasa ? `${tasa.que} ${tasa.unidad}` : `${med.nombre} por ${o.medida === "densidad" ? "1,000 km²" : "municipio"}`;
   }
-  const jurs = [];
-  if (o.municipios === "jurisdiccion") {
-    const orden = new Map();
-    for (const f of munsEstudio) {
-      const j = jurPorMun?.get(f.properties.key);
-      if (j && !orden.has(j.clave)) orden.set(j.clave, { ...j, lat: 0, lng: 0, n: 0 });
-      if (j) { const r = orden.get(j.clave); r.lat += f.properties.lat; r.lng += f.properties.lng; r.n++; }
-    }
-    const lista = [...orden.values()].sort((a, b) => a.ent.localeCompare(b.ent, "es") || a.nombre.localeCompare(b.nombre, "es"));
-    const pal = paletaCat(o.paletaCat).c;
-    lista.forEach((j, i) => { j.color = pal[i % pal.length]; j.lat /= j.n; j.lng /= j.n; jurs.push(j); });
-    const color = new Map(lista.map((j) => [j.clave, j.color]));
-    for (const f of munsEstudio) {
-      const k = f.properties.key;
-      const j = jurPorMun?.get(k);
-      relleno.set(k, j ? color.get(j.clave) : "#e5e5e5");
-    }
-    const variasEnt = new Set(lista.map((j) => j.ent)).size > 1;
-    for (const j of lista) leyendaMun.push({ color: j.color, texto: titleCase(j.nombre) + (variasEnt ? ` (${titleCase(j.entCorta)})` : "") });
-    tituloMun = "Jurisdicción sanitaria";
-  }
-
-  // Contorno de jurisdicciones: segmentos que separan municipios de jurisdicciones distintas
+  // Límites entre jurisdicciones: segmentos que separan municipios de jurisdicciones distintas
   // (los límites INEGI comparten vértices exactos, así que los segmentos internos se repiten)
   let segJur = null;
-  if (o.contornoJur?.ver && jurPorMun) {
-    const vistos = new Map(); // clave del segmento → jurisdicción (o null si ya es interno)
+  const vecinas = new Map(); // clave de jurisdicción → claves de las que colindan con ella
+  if ((o.contornoJur?.ver || o.municipios === "jurisdiccion") && jurPorMun) {
+    const vistos = new Map(); // clave del segmento → jurisdicción
     const borde = new Map();
     for (const f of munsEstudio) {
       const j = jurPorMun.get(f.properties.key)?.clave || "?";
@@ -181,17 +160,45 @@ export function preparar(g, o) {
             const a = r[i], b = r[(i + 1) % r.length];
             if (a[0] === b[0] && a[1] === b[1]) continue;
             const ka = `${a[0]},${a[1]}`, kb = `${b[0]},${b[1]}`;
-            const k = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-            if (!vistos.has(k)) { vistos.set(k, j); borde.set(k, [a, b]); }
-            else if (vistos.get(k) === j) borde.delete(k); // interno a la misma jurisdicción
+            const k = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`, otra = vistos.get(k);
+            if (otra === undefined) { vistos.set(k, j); borde.set(k, [a, b]); }
+            else if (otra === j) borde.delete(k); // interno a la misma jurisdicción
+            else for (const [x, y] of [[j, otra], [otra, j]]) { if (!vecinas.has(x)) vecinas.set(x, new Set()); vecinas.get(x).add(y); }
           }
     }
     segJur = [...borde.values()];
   }
 
+  const jurs = [];
+  if (o.municipios === "jurisdiccion") {
+    const orden = new Map();
+    for (const f of munsEstudio) {
+      const j = jurPorMun?.get(f.properties.key);
+      if (j && !orden.has(j.clave)) orden.set(j.clave, { ...j, lat: 0, lng: 0, n: 0, muns: [] });
+      if (j) { const r = orden.get(j.clave); r.lat += f.properties.lat; r.lng += f.properties.lng; r.n++; r.muns.push(f); }
+    }
+    const lista = [...orden.values()].sort((a, b) => a.ent.localeCompare(b.ent, "es") || a.nombre.localeCompare(b.nombre, "es"));
+    const indice = new Map(lista.map((j, i) => [j.clave, i]));
+    const colores = colorearZonas(paletaCat(o.paletaCat).c, lista.map((j) => new Set([...(vecinas.get(j.clave) || [])].map((k) => indice.get(k)).filter((i) => i !== undefined))));
+    // con muchas zonas el color no basta: cada una lleva un número que se repite en la leyenda
+    const numerar = o.numJur !== false && !nacional && lista.length > 1 && lista.length < 100;
+    lista.forEach((j, i) => { j.color = colores[i]; j.lat /= j.n; j.lng /= j.n; if (numerar) { j.num = i + 1; j.lugares = puntosInteriores(j.muns); } delete j.muns; jurs.push(j); });
+    const color = new Map(lista.map((j) => [j.clave, j.color]));
+    for (const f of munsEstudio) {
+      const k = f.properties.key;
+      const j = jurPorMun?.get(k);
+      relleno.set(k, j ? color.get(j.clave) : "#e5e5e5");
+    }
+    const variasEnt = new Set(lista.map((j) => j.ent)).size > 1;
+    for (const j of lista) leyendaMun.push({ color: j.color, num: j.num, texto: titleCase(j.nombre) + (variasEnt ? ` (${titleCase(j.entCorta)})` : "") });
+    tituloMun = "Jurisdicción sanitaria";
+  }
+
   // Borde exterior del área (para el contorno fusionado): segmentos que no comparten dos polígonos
-  let bordeArea = null;
-  if (!nacional && (o.contorno?.modo ?? "fusionado") === "fusionado") {
+  // y separación entre entidades elegidas que colindan: segmentos compartidos por municipios de entidades distintas
+  let bordeArea = null, bordeEnt = null;
+  const modoContorno = o.contorno?.modo ?? "fusionado";
+  if (!nacional && (modoContorno === "fusionado" || entEstudio.length > 1)) {
     const cuenta = new Map();
     const base = munsEstudio; // comparten vértices exactos (también los detallados), así que las divisiones internas se cancelan
     for (const f of base)
@@ -203,9 +210,11 @@ export function preparar(g, o) {
             const ka = `${a[0]},${a[1]}`, kb = `${b[0]},${b[1]}`;
             const k = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
             const c = cuenta.get(k);
-            if (c) c[0]++; else cuenta.set(k, [1, a, b]);
+            if (!c) cuenta.set(k, [1, a, b, f.properties.ent]); else { c[0]++; if (c[3] !== f.properties.ent) c[4] = true; }
           }
-    bordeArea = [...cuenta.values()].filter((c) => c[0] === 1).map((c) => [c[1], c[2]]);
+    const lados = [...cuenta.values()];
+    if (modoContorno === "fusionado") bordeArea = lados.filter((c) => c[0] === 1).map((c) => [c[1], c[2]]);
+    bordeEnt = lados.filter((c) => c[4]).map((c) => [c[1], c[2]]);
   }
 
   // Servicios de salud del Marco Geoestadístico: ¿hay una unidad CLUES a ≤ radio metros?
@@ -237,7 +246,7 @@ export function preparar(g, o) {
       }
   }
 
-  return { munsEstudio, entEstudio, nacional, puntos, valorPunto, maxPunto, bbox, relleno, leyendaMun, tituloMun, jurs, conteo, setEnt, setMun, segJur, saludComp, bordeArea };
+  return { munsEstudio, entEstudio, nacional, puntos, valorPunto, maxPunto, bbox, relleno, leyendaMun, tituloMun, jurs, conteo, setEnt, setMun, segJur, saludComp, bordeArea, bordeEnt };
 }
 
 /* ---------------- Utilidades de dibujo ---------------- */
@@ -301,7 +310,48 @@ const nivelIdx = (u) => u._nv ?? ["PRIMER NIVEL", "SEGUNDO NIVEL", "TERCER NIVEL
 const colorPunto = (u, o) =>
   o.puntos.color === "nivel" ? NIVEL_COLOR[u["NIVEL ATENCION"]] || "#6b7280" : o.puntos.color === "institucion" ? INST_COLOR[instInfo(u["NOMBRE DE LA INSTITUCION"]).sigla] || "#6B7280" : o.puntos.colorUnico;
 
+/* Puntos dentro de una zona, del más al menos holgado: [lng, lat, holgura en grados] */
+function puntosInteriores(features) {
+  const anillos = [];
+  let a = 180, b = 90, c = -180, d = -90;
+  for (const f of features) for (const p of f.geometry.coordinates) {
+    const paso = Math.max(1, Math.floor(p[0].length / 90)), r = p[0].filter((_, i) => i % paso === 0), k = [180, 90, -180, -90];
+    for (const [x, y] of r) { k[0] = Math.min(k[0], x); k[1] = Math.min(k[1], y); k[2] = Math.max(k[2], x); k[3] = Math.max(k[3], y); }
+    anillos.push([k, r]);
+    a = Math.min(a, k[0]); b = Math.min(b, k[1]); c = Math.max(c, k[2]); d = Math.max(d, k[3]);
+  }
+  const N = 26, dentro = [], fuera = [], cos = Math.cos((((b + d) / 2) * Math.PI) / 180);
+  for (let i = -1; i <= N; i++) for (let j = -1; j <= N; j++) {
+    const x = a + ((i + 0.5) / N) * (c - a), y = b + ((j + 0.5) / N) * (d - b);
+    const si = anillos.some(([k, r]) => {
+      if (x < k[0] || x > k[2] || y < k[1] || y > k[3]) return false;
+      let s = false;
+      for (let m = 0, n = r.length - 1; m < r.length; n = m++) if (r[m][1] > y !== r[n][1] > y && x < ((r[n][0] - r[m][0]) * (y - r[m][1])) / (r[n][1] - r[m][1]) + r[m][0]) s = !s;
+      return s;
+    });
+    (si ? dentro : fuera).push([x, y]);
+  }
+  for (const p of dentro) p.push(Math.sqrt(fuera.reduce((m, q) => Math.min(m, ((q[0] - p[0]) * cos) ** 2 + (q[1] - p[1]) ** 2), Infinity)));
+  return dentro.sort((p, q) => q[2] - p[2]);
+}
+
 /* ---------------- Composición ---------------- */
+/* Regla única de separación de la lámina, en unidades de diseño (u = 1 % del lado menor).
+   Todo espacio entre dos objetos sale de aquí: no se escriben distancias sueltas al dibujar.
+   Crecen con el tamaño del texto (sep), y orilla y bloques son mínimos aunque el margen de la imagen sea 0. */
+const ESPACIO = {
+  orilla: 2, // texto o logo ↔ borde de la imagen
+  subtitulo: 1, // título ↔ subtítulo
+  encabezado: 2.8, // título o subtítulo ↔ mapa y panel
+  bloques: 2.4, // mapa ↔ panel, logo ↔ lo que tenga junto, mapa de ubicación ↔ leyenda
+  tituloLeyenda: 2.6, // «Leyenda» ↔ su primer apartado
+  rotulo: 0.9, // nombre del apartado ↔ sus renglones
+  apartados: 2.3, // entre apartados de la leyenda
+  columnas: 1.2, // entre columnas de la leyenda
+  notas: 3, // leyenda ↔ notas y fuente
+};
+const sep = (k, u) => ESPACIO[k] * u * ESC_T;
+
 export function componer(ctx, W, H, g, o, prep) {
   FAM_T = pila(fuentePorId(o.fuenteTitulos));
   FAM_X = pila(fuentePorId(o.fuenteTexto));
@@ -310,6 +360,8 @@ export function componer(ctx, W, H, g, o, prep) {
   if (o.elementos.leyenda && !seccionesLeyenda(g, o, prep).length) o = { ...o, elementos: { ...o.elementos, leyenda: false } }; // sin nada que explicar, no queda un título suelto
   const u = Math.min(W, H) / 100; // unidad de diseño
   const m = (o.margenLienzo ?? 2.4) * u; // margen del lienzo
+  const mt = Math.max(m, ESPACIO.orilla * u); // los textos y el logo nunca tocan la orilla
+  const entre = Math.max(m, ESPACIO.bloques * u);
   const horizontal = W / H >= 1.15;
   ctx.save();
   ctx.fillStyle = o.colorFondo || "#ffffff";
@@ -320,14 +372,13 @@ export function componer(ctx, W, H, g, o, prep) {
   if (g.logo && o.logo?.pos) {
     const lh = (o.logo.tam || 8) * u, lw = (lh * g.logo.w) / g.logo.h;
     const der = o.logo.pos.endsWith("der"), arriba = o.logo.pos.startsWith("sup");
-    logo = { x: der ? W - m - lw : m, y: arriba ? m : H - m - lh, w: lw, h: lh, der, arriba };
+    logo = { x: der ? W - mt - lw : mt, y: arriba ? mt : H - mt - lh, w: lw, h: lh, der, arriba };
   }
-  const xl = m + (logo && logo.arriba && !logo.der ? logo.w + 2 * u : 0);
-  const xr = W - m - (logo && logo.arriba && logo.der ? logo.w + 2 * u : 0);
-  const pie = logo && !logo.arriba ? logo.h + 1.5 * u : 0;
+  const xl = mt + (logo && logo.arriba && !logo.der ? logo.w + entre : 0);
+  const xr = W - mt - (logo && logo.arriba && logo.der ? logo.w + entre : 0);
 
   // Título
-  let top = m;
+  let top = o.titulo || o.subtitulo ? mt : m;
   if (o.titulo) {
     let pxT = 4.4 * u;
     ctx.font = fuenteT(pxT, o.pesoTitulo || 800);
@@ -340,7 +391,7 @@ export function componer(ctx, W, H, g, o, prep) {
     const lt = envolverParejo(ctx, o.titulo, xr - xl);
     const xt = o.alinearTitulo === "centro" ? (xl + xr) / 2 : xl;
     lt.forEach((l, i) => ctx.fillText(l, xt, top + i * renglon));
-    top += lt.length * renglon + 0.6 * u;
+    top += lt.length * renglon + (o.subtitulo ? sep("subtitulo", u) : 0);
   }
   if (o.subtitulo) {
     ctx.font = fuente(2.4 * u, 500);
@@ -352,9 +403,9 @@ export function componer(ctx, W, H, g, o, prep) {
     top += ls.length * 3 * u * ESC_T;
     ctx.textAlign = "left";
   }
-  if (o.titulo || o.subtitulo) top += 1.6 * u;
-  if (logo && logo.arriba) top = Math.max(top, logo.y + logo.h + 1.6 * u);
-  const bottom = H - m - pie;
+  if (o.titulo || o.subtitulo) top += ESPACIO.encabezado * u * Math.max(1, ESC_T);
+  if (logo && logo.arriba) top = Math.max(top, logo.y + logo.h + entre);
+  const bottom = logo && !logo.arriba ? logo.y - entre : H - m;
 
   const leyendaEnMapa = o.elementos.leyenda && o.posLeyenda && o.posLeyenda !== "panel";
   const hayPanel = (o.elementos.leyenda && !leyendaEnMapa) || (o.elementos.inset && !prep.nacional) || o.elementos.notas;
@@ -362,15 +413,17 @@ export function componer(ctx, W, H, g, o, prep) {
   if (!hayPanel) mapa = { x: m, y: top, w: W - 2 * m, h: bottom - top };
   else if (horizontal) {
     const pw = Math.max(W * 0.28, 36 * u);
-    mapa = { x: m, y: top, w: W - pw - 3 * m, h: bottom - top };
-    panel = { x: W - pw - m, y: top, w: pw, h: bottom - top, tipo: "lateral" };
+    const yp = Math.max(top, mt);
+    mapa = { x: m, y: top, w: W - pw - mt - entre - m, h: bottom - top };
+    panel = { x: W - pw - mt, y: yp, w: pw, h: Math.min(bottom, H - mt) - yp, tipo: "lateral" };
   } else {
     // el panel de abajo crece hasta que su contenido cabe con letra legible, sin pasar de la mitad del espacio
     let ph = leyendaEnMapa ? 12 * u : Math.max(H * (W / H > 0.9 ? 0.27 : 0.3), 30 * u);
     const tope = (bottom - top) * 0.48;
-    while (ph < tope && ajustePanel(ctx, { x: m, y: 0, w: W - 2 * m, h: ph, tipo: "inferior" }, u, g, o, prep, !leyendaEnMapa) > 1) ph += 2 * u;
-    mapa = { x: m, y: top, w: W - 2 * m, h: bottom - top - ph - m };
-    panel = { x: m, y: bottom - ph, w: W - 2 * m, h: ph, tipo: "inferior" };
+    while (ph < tope && ajustePanel(ctx, { x: mt, y: 0, w: W - 2 * mt, h: ph, tipo: "inferior" }, u, g, o, prep, !leyendaEnMapa) > 1) ph += 2 * u;
+    const yp = Math.min(bottom, H - mt) - ph;
+    mapa = { x: m, y: top, w: W - 2 * m, h: yp - entre - top };
+    panel = { x: mt, y: yp, w: W - 2 * mt, h: ph, tipo: "inferior" };
   }
 
   const pr = dibujarMapa(ctx, mapa, u, g, o, prep, leyendaEnMapa ? o.posLeyenda : null);
@@ -566,7 +619,10 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
   }
 
   // 3) Límites estatales y contorno del área de estudio
+  const trazarLados = (lados) => { ctx.beginPath(); for (const [a, b] of lados) { const p = pr(a[0], a[1]), q = pr(b[0], b[1]); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); } };
   if (!prep.nacional) {
+    // jurisdicciones coloreadas: línea blanca más gruesa que la de los municipios (debajo del contorno)
+    if (prep.segJur && !o.contornoJur?.ver) { trazarLados(prep.segJur); ctx.lineCap = "round"; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 0.32 * u; ctx.stroke(); }
     trazarFeatures(ctx, prep.entEstudio, pr);
     ctx.strokeStyle = "rgba(255,255,255,0.9)";
     ctx.lineWidth = 0.35 * u;
@@ -579,10 +635,17 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
       ctx.lineJoin = "round"; ctx.lineCap = "round";
       if (co.modo === "municipios") { trazarFeatures(ctx, prep.munsEstudio, pr); ctx.stroke(); }
       else if (prep.bordeArea) {
-        ctx.beginPath();
-        for (const [a, b] of prep.bordeArea) { const p = pr(a[0], a[1]), q = pr(b[0], b[1]); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); }
+        trazarLados(prep.bordeArea);
         ctx.stroke();
       }
+    }
+    // Entidades que colindan: siempre se ve su separación, con el color del contorno y un filo claro para que resalte sobre tonos oscuros
+    if (prep.bordeEnt?.length) {
+      const g0 = (co.grosor ?? 2.2) * 0.1 * u, ancho = co.modo === "no" ? 0.16 * u : co.modo === "municipios" ? g0 * 1.9 : g0 * 0.85;
+      const color = (co.modo !== "no" && co.color) || "#1f2937";
+      trazarLados(prep.bordeEnt);
+      ctx.lineJoin = "round"; ctx.lineCap = "round";
+      for (const [c, w] of [[esOscuro(color) ? "rgba(255,255,255,0.9)" : "rgba(31,41,55,0.55)", ancho + 0.28 * u], [color, ancho]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.stroke(); }
     }
   } else {
     trazarFeatures(ctx, g.entFC.features, pr);
@@ -593,8 +656,7 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
 
   // 3b) Contorno de jurisdicciones sanitarias
   if (prep.segJur && o.contornoJur?.ver) {
-    ctx.beginPath();
-    for (const [a, b] of prep.segJur) { const p = pr(a[0], a[1]), q = pr(b[0], b[1]); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); }
+    trazarLados(prep.segJur);
     ctx.lineCap = "round";
     ctx.strokeStyle = o.contornoJur.color || "#111827";
     ctx.lineWidth = (o.contornoJur.grosor || 3) * 0.1 * u;
@@ -749,8 +811,31 @@ function dibujarMapa(ctx, R, u, g, o, prep, esquinaLeyenda) {
     return false;
   };
   // jurisdicciones (más importantes) antes que municipios
+  const conNombre = new Set();
   if (o.etiquetas.jurisdicciones && prep.jurs.length)
-    for (const j of prep.jurs) { const [x, y] = pr(j.lng, j.lat); colocar(titleCase(j.nombre), x, y, 1.6 * u, 700, "#111827"); }
+    for (const j of prep.jurs) { const [x, y] = pr(j.lng, j.lat); if (colocar(titleCase(j.nombre), x, y, 1.6 * u, 700, "#111827")) conNombre.add(j); }
+  // número de cada jurisdicción: dentro de ella, donde haya más espacio libre; si no cabe, al lado con una guía
+  for (const j of prep.jurs) {
+    if (!j.num || !j.lugares.length || conNombre.has(j)) continue;
+    const t = String(j.num), px = 1.9 * u, pinta = (x, y, al) => { ctx.textAlign = al; ctx.textBaseline = "middle"; textoHalo(ctx, t, x, y, px, "#111827"); };
+    ctx.font = fuente(px, 800);
+    const mw = ctx.measureText(t).width / 2 + 0.3 * u, mh = px * 0.6 * ESC_T;
+    const cabe = j.lugares.some(([lng, lat, r]) => {
+      if (r * pr.s < mh) return false;
+      const [x, y] = pr(lng, lat), c = [x - mw, y - mh, x + mw, y + mh];
+      if (!dentroMapa(c) || choca(c)) return false;
+      ocupar(c); nombres.push(c); pinta(x, y, "center");
+      return true;
+    });
+    if (cabe) continue;
+    const [x, y] = pr(j.lugares[0][0], j.lugares[0][1]);
+    if (x < R.x || x > R.x + R.w || y < R.y || y > R.y + R.h) continue;
+    const l = buscarLugar(t, x, y, px, 0.8 * u, 14 * u);
+    if (!l) continue;
+    l.guia ||= puntaGuia(l.c, x, y); // fuera de su lugar siempre lleva guía: si no, parecería de la zona vecina
+    trazarGuia(l.guia);
+    nombrar(l); pinta(l.lx, l.ly, l.al);
+  }
   if (o.etiquetas.entidades)
     for (const f of g.entFC.features) {
       const c = g.entCentros.get(fold(f.properties.ent));
@@ -1134,14 +1219,14 @@ function dibujarInset(ctx, R, u, g, o, prep) {
 
 /* Leyenda + mapa de ubicación + notas */
 /* Panel: si la leyenda o las notas no caben, se reducen poco a poco el texto y el mapa de ubicación; nada se recorta ni se encima */
-const AJUSTES = [[1, 1], [0.93, 1], [0.87, 0.9], [0.82, 0.8], [0.76, 0.7], [0.7, 0.6], [0.64, 0.55], [0.58, 0.5], [0.52, 0.45], [0.46, 0.4], [0.41, 0.35]]; // [texto, mapa de ubicación]
+const AJUSTES = [[1, 1], [0.93, 1], [0.87, 0.9], [0.82, 0.8], [0.76, 0.7], [0.7, 0.6], [0.64, 0.55], [0.58, 0.5], [0.52, 0.45], [0.46, 0.4], [0.41, 0.35], [0.37, 0.3], [0.33, 0.25]]; // [texto, mapa de ubicación]
 // índice del primer ajuste con el que todo cabe (AJUSTES.length si ninguno)
 function ajustePanel(ctx, P, u, g, o, prep, conLeyenda) {
   const base = ESC_T;
   let i = 0;
   for (; i < AJUSTES.length; i++) {
     ESC_T = base * AJUSTES[i][0];
-    if (panelInterno(medidor(ctx), P, u, g, o, prep, conLeyenda, AJUSTES[i][1]).completo) break;
+    if (panelInterno(medidor(ctx, true), P, u, g, o, prep, conLeyenda, AJUSTES[i][1]).completo) break;
   }
   ESC_T = base;
   return i;
@@ -1172,7 +1257,7 @@ function panelInterno(ctx, P, u, g, o, prep, conLeyenda, escInset = 1) {
     if (abajoSolo) w = Math.min(colR.w, P.h / 0.62);
     const h = w * 0.62;
     dibujarInset(ctx, { x: abajoSolo ? P.x + P.w - w : colR.x, y: yR, w, h }, u, g, o, prep);
-    yR += h + 2.2 * u;
+    yR += h + ESPACIO.bloques * u;
   }
   let y = lateral ? yR : P.y;
   if (abajoSolo) { colR = colL; yR = P.y; }
@@ -1190,7 +1275,7 @@ function panelInterno(ctx, P, u, g, o, prep, conLeyenda, escInset = 1) {
   }
   const altoLinea = (l) => (l[2] ? fs * 0.55 : fs * 1.35) * ESC_T;
   const altoNotas = lineasNotas.reduce((t, l) => t + altoLinea(l), 0);
-  const limiteLeyenda = lateral ? limite - altoNotas - 2.4 * u * ESC_T : limite;
+  const limiteLeyenda = lateral ? limite - altoNotas - (altoNotas ? sep("notas", u) : 0) : limite;
 
   if (o.elementos.leyenda && conLeyenda) completo = dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, lateral ? (colL.w > 30 * u ? 2 : 1) : 3).completo;
 
@@ -1216,7 +1301,7 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
   ctx.textBaseline = "top";
   ctx.font = fuenteT(3.4 * u, 800);
   ctx.fillStyle = COLOR_T;
-  if (o.tituloLeyenda !== "") { ctx.fillText(o.tituloLeyenda ?? "Leyenda", colL.x, y); y += 5 * u * ESC_T; }
+  if (o.tituloLeyenda !== "") { ctx.fillText(o.tituloLeyenda ?? "Leyenda", colL.x, y); y += 3.4 * u * ESC_T + sep("tituloLeyenda", u); }
   const secciones = seccionesLeyenda(g, o, prep, true);
   const fl = 2 * u, paso = 3.1 * u * ESC_T, cuadro = 2.3 * u * Math.min(ESC_T, 1.2);
   // Reparto de una sección en c columnas: cada texto usa los renglones que necesite
@@ -1227,8 +1312,8 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
     items.forEach((it, i) => {
       if (i % porCol === 0) yy = 0;
       const sangria = it.sinMarca ? 0 : cuadro * (it.gradiente ? 2.4 : 1) + u;
-      const lineas = envolver(ctx, it.texto, ancho - sangria - u);
-      if (c > 1 && lineas.some((l) => ctx.measureText(l).width > ancho - sangria)) alto = Infinity; // una palabra no cabe: esta división no sirve
+      const lineas = envolver(ctx, it.texto, ancho - sangria - ESPACIO.columnas * u);
+      if (c > 1 && lineas.some((l) => ctx.measureText(l).width > ancho - sangria - ESPACIO.columnas * u)) alto = Infinity; // una palabra no cabe: esta división no sirve
       pos.push({ it, dx: Math.floor(i / porCol) * ancho, dy: yy, sangria, lineas });
       yy += paso + (lineas.length - 1) * fl * 1.2 * ESC_T;
       alto = Math.max(alto, yy);
@@ -1236,9 +1321,9 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
     return { pos, alto };
   };
   const altoTam = (s) => Math.max(paso, s.tamanos[0].r * 2 * u);
-  const altoTitulo = (s) => { ctx.font = fuente(fl * 1.12, 700); return envolver(ctx, s.titulo, colL.w).length * fl * 1.4 * ESC_T + 0.4 * u; };
+  const altoTitulo = (s) => { ctx.font = fuente(fl * 1.12, 700); return envolver(ctx, s.titulo, colL.w).length * fl * 1.4 * ESC_T + sep("rotulo", u); };
   // ¿cabe todo en una columna? si no, las secciones largas usan las columnas disponibles
-  const unaCol = secciones.reduce((t, s) => t + altoTitulo(s) + (s.tamanos ? altoTam(s) : repartir(s.items, 1).alto) + 1.6 * u, 0) <= limiteLeyenda - y + 1.6 * u;
+  const unaCol = secciones.reduce((t, s) => t + altoTitulo(s) + (s.tamanos ? altoTam(s) : repartir(s.items, 1).alto) + sep("apartados", u), 0) <= limiteLeyenda - y + sep("apartados", u);
   let completo = true;
   for (const s of secciones) {
     const titulo = altoTitulo(s);
@@ -1247,7 +1332,7 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
     ctx.fillStyle = "#1f2937";
     ctx.textBaseline = "top";
     for (const l of envolver(ctx, s.titulo, colL.w)) { ctx.fillText(l, colL.x, y); y += fl * 1.4 * ESC_T; }
-    y += 0.4 * u;
+    y += sep("rotulo", u);
     if (s.tamanos) { // círculos a la misma escala que en el mapa, de mayor a menor
       const alto = altoTam(s);
       let x = colL.x;
@@ -1259,7 +1344,7 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
         x += 2 * r + ctx.measureText(t.texto).width + 2.4 * u;
       }
       ctx.textBaseline = "top";
-      y += alto + 1.6 * u;
+      y += alto + sep("apartados", u);
       continue;
     }
     // las columnas necesarias, o ninguna de más si no ahorran espacio
@@ -1269,6 +1354,7 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
     for (let c = 1; c <= maxCols && mejor.alto > espacio; c++) { const k = repartir(items, c); if (k.alto < mejor.alto) mejor = k; }
     if (mejor.alto > espacio + 0.6 * u) { // último recurso: resumir
       completo = false;
+      if (ctx.bastaSaber === true) break;
       for (let n = s.items.length - 1; n > 0; n--) { items = [...s.items.slice(0, n), { texto: `y ${s.items.length - n} más`, sinMarca: true }]; mejor = repartir(items, maxCols); if (mejor.alto === Infinity) mejor = repartir(items, 1); if (mejor.alto <= espacio) break; }
     }
     for (const { it, dx, dy, sangria, lineas } of mejor.pos) {
@@ -1281,14 +1367,14 @@ function dibujarLeyenda(ctx, colL, y, limiteLeyenda, u, g, o, prep, maxCols) {
       lineas.forEach((l, k) => ctx.fillText(l, cx + sangria, cy + cuadro / 2 + k * fl * 1.2 * ESC_T));
       ctx.textBaseline = "top";
     }
-    y += mejor.alto + 1.6 * u;
+    y += mejor.alto + sep("apartados", u);
   }
   return { y, completo };
 }
 
 /* Contexto que solo mide (para calcular la altura de la leyenda antes de dibujarla) */
-function medidor(real) {
-  const st = { font: real.font };
+function medidor(real, basta = false) {
+  const st = { font: real.font, bastaSaber: basta }; // basta: solo interesa si cabe, no cómo se resumiría
   return new Proxy({}, {
     get(_, k) {
       if (k === "measureText") return (t) => { const f = real.font; real.font = st.font; const r = real.measureText(t); real.font = f; return r; };
@@ -1387,6 +1473,12 @@ function dibujarMarca(ctx, it, x, y, s, u) {
   ctx.fillStyle = it.color;
   ctx.fillRect(x, y + s * 0.1, s * 1.15, s * 0.8);
   if (it.borde) { ctx.strokeStyle = "#9ca3af"; ctx.lineWidth = 0.1 * u; ctx.strokeRect(x, y + s * 0.1, s * 1.15, s * 0.8); }
+  if (it.num) {
+    ctx.font = `800 ${s * 0.6}px ${FAM_X}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = esOscuro(it.color) ? "#ffffff" : "#111827";
+    ctx.fillText(String(it.num), x + s * 0.575, y + s * 0.52);
+    ctx.textAlign = "left";
+  }
 }
 
 export function seccionesLeyenda(g, o, prep, conTextos = false) {
