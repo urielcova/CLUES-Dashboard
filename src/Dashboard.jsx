@@ -893,7 +893,7 @@ export function Dashboard({ data, L, leafletStatus, catalogo, onAplicarCatalogo,
           </section>
 
           <section className={vistaMain === "exportar" ? "" : "hidden"} aria-label="Exportar mapa para presentación">
-            <ExportarMapa data={data} filtrados={filtrados} selEnt={selEnt} selMun={selMun} corte={catalogo.corte} filtrosTexto={filtrosTexto} activa={vistaMain === "exportar"} />
+            <ExportarMapa data={data} filtrados={filtrados} selEnt={selEnt} selMun={selMun} selInst={selInst} corte={catalogo.corte} filtrosTexto={filtrosTexto} activa={vistaMain === "exportar"} />
           </section>
 
           <footer className={`${vistaMain === "mapa" ? "hidden" : ""} pb-4 pt-2 text-[11px] leading-relaxed text-neutral-500`}>
