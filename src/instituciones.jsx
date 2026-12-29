@@ -1,5 +1,6 @@
 import { Hospital, Activity, HeartPulse, Building, Building2, Stethoscope, Shield, Anchor, Fuel, Cross, Users, GraduationCap, Landmark } from "lucide-react";
 import LOGOS from "./logos.json";
+import VECTORES from "./logos-vector.json"; // scripts/logos/extraer.py
 
 /* ------------------------------------------------------------------ */
 /* 1. PALETA, CONSTANTES E ÍCONOS POR INSTITUCIÓN                      */
@@ -40,6 +41,18 @@ export const instColor = (sigla) => INST_COLOR[sigla] || "#6B7280";
    full: logotipo completo · mark: emblema compacto para tamaños pequeños (opcional) */
 export const logoDe = (sigla, size) => { const l = LOGOS[sigla]; return l ? (size < 60 && l.mark) || l.full : null; };
 
+/* Logotipo en vectores para fondos oscuros: blanco y dorado, como en la Cartilla Nacional de Salud */
+export const LOGOS_CABECERA = ["SSA", "IMSS-BIENESTAR", "IMSS", "ISSSTE", "PEMEX", "SEDENA", "SEMAR", "DIF"];
+export function LogoVector({ sigla, alto, ancho, ...resto }) {
+  const l = VECTORES[sigla];
+  if (!l) return null;
+  return (
+    <svg viewBox={`0 0 ${l.w} ${l.h}`} aria-hidden="true" style={{ height: alto, width: ancho ?? "auto", aspectRatio: `${l.w} / ${l.h}`, display: "block", overflow: "visible" }} {...resto}>
+      {l.t.map(([oro, par, d], i) => <path key={i} d={d} fill={oro ? "#E6D28A" : "#fff"} fillRule={par ? "evenodd" : undefined} />)}
+    </svg>
+  );
+}
+
 export function InstBadge({ nombre, size = 40, activa = false }) {
   const { sigla, Icon } = instInfo(nombre);
   const color = instColor(sigla);
@@ -48,13 +61,13 @@ export function InstBadge({ nombre, size = 40, activa = false }) {
   if (logo) {
     return (
       <span className="grid place-items-center overflow-hidden rounded-lg bg-white" style={{ ...s, padding: Math.round(size * 0.08), border: `1.5px solid ${activa ? C.dorado : "#e5e5e5"}` }} title={sigla}>
-        <img src={logo} alt={sigla} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", display: "block" }} />
+        <img src={logo} alt={sigla} style={{ width: size * 0.8, height: size * 0.8, objectFit: "contain", display: "block" }} />
       </span>
     );
   }
   return (
     <span className="grid place-items-center rounded-lg text-white" style={{ ...s, background: activa ? C.dorado : color }} title={sigla}>
-      <Icon style={{ width: size * 0.5, height: size * 0.5 }} strokeWidth={1.8} />
+      {VECTORES[sigla] ? <LogoVector sigla={sigla} ancho={size * 0.84} alto="auto" /> : <Icon style={{ width: size * 0.5, height: size * 0.5 }} strokeWidth={1.8} />}
     </span>
   );
 }

@@ -8,7 +8,7 @@ export const NIVELES = ["PRIMER NIVEL", "SEGUNDO NIVEL", "TERCER NIVEL"];
 export const PAD = 0.25; // margen del canvas alrededor de la vista (evita bordes vacíos al arrastrar)
 export const radioPorZoom = (z) => (z <= 5 ? 1.8 : z <= 7 ? 2.4 : z <= 9 ? 3.2 : z <= 12 ? 4.2 : z <= 14 ? 5.2 : 6.5);
 export const ZOOM_SIN_GRUPOS = 14; // a partir de este zoom se ven todas las unidades sin agrupar
-export const TAM_CELDA = 64; // px de pantalla por grupo
+export const TAM_CELDA = 84; // px de pantalla por grupo
 
 /* Capa de puntos en canvas: proyección precalculada (zoom 0) + dibujo por lotes + búsqueda de clic */
 export function crearCapaPuntos(L) {
@@ -99,8 +99,31 @@ export function crearCapaPuntos(L) {
           if (!c) celdas.set(key, (c = { sx: 0, sy: 0, n: 0, idx: [] }));
           c.sx += x; c.sy += y; c.n++; c.idx.push(i);
         }
+        const radio = (n) => Math.min(22, 10 + 2.4 * Math.log2(n));
+        let bolas = [];
+        const sueltos = [];
         for (const c of celdas.values()) {
-          if (c.n < 3) { for (const i of c.idx) puntos.push(i, rows[i]._px * k - ox, rows[i]._py * k - oy); continue; }
+          if (c.n < 3) for (const i of c.idx) sueltos.push([i, rows[i]._px * k - ox, rows[i]._py * k - oy]);
+          else bolas.push({ x: c.sx / c.n, y: c.sy / c.n, n: c.n, r: radio(c.n), idx: c.idx });
+        }
+        // los círculos que se encimarían se juntan en uno, y también los puntos que quedarían debajo
+        for (let hubo = true, v = 0; hubo && v < 8; v++) {
+          hubo = false;
+          const quedan = [];
+          for (const g of bolas.sort((p, q) => q.n - p.n)) {
+            const h = quedan.find((q) => Math.hypot(q.x - g.x, q.y - g.y) < q.r + g.r + 5);
+            if (!h) { quedan.push(g); continue; }
+            const n = h.n + g.n;
+            Object.assign(h, { x: (h.x * h.n + g.x * g.n) / n, y: (h.y * h.n + g.y * g.n) / n, n, r: radio(n), idx: h.idx.concat(g.idx) });
+            hubo = true;
+          }
+          bolas = quedan;
+        }
+        for (const [i, x, y] of sueltos) {
+          const g = bolas.find((q) => Math.hypot(q.x - x, q.y - y) < q.r + r + 3);
+          if (g) { g.n++; g.idx = g.idx.concat(i); } else puntos.push(i, x, y);
+        }
+        for (const c of bolas) {
           let s = 90, w = 180, nN = -90, e = -180;
           const nivel = [0, 0, 0];
           for (const i of c.idx) {
@@ -109,7 +132,7 @@ export function crearCapaPuntos(L) {
             if (u.LATITUD < s) s = u.LATITUD; if (u.LATITUD > nN) nN = u.LATITUD;
             if (u.LONGITUD < w) w = u.LONGITUD; if (u.LONGITUD > e) e = u.LONGITUD;
           }
-          grupos.push({ x: c.sx / c.n, y: c.sy / c.n, n: c.n, r: Math.min(22, 10 + 2.4 * Math.log2(c.n)), s, w, nN, e, nivel, idx: c.idx });
+          grupos.push({ ...c, s, w, nN, e, nivel });
         }
       } else {
         for (let j = 0; j < vis.length; j += 3) puntos.push(vis[j], vis[j + 1], vis[j + 2]);
@@ -117,6 +140,7 @@ export function crearCapaPuntos(L) {
       this._puntos = puntos;
       this._grupos = grupos;
       this._r = r;
+      map.fire("clues:puntos"); // los nombres se acomodan alrededor de los puntos
       // 3) puntos sueltos: forma y color por nivel (primer → tercer, el más alto queda encima);
       //    coordenadas genéricas: la misma forma, sin relleno
       const borde = z >= 7;
@@ -182,6 +206,14 @@ export function crearCapaPuntos(L) {
           }
         }
       }
+    },
+    // Cajas de puntos y grupos en el contenedor, para que los nombres no los pisen
+    obstaculos() {
+      if (!this._pad) return [];
+      const { x: a, y: b } = this._pad, caja = (x, y, r) => [x - a - r, y - b - r, x - a + r, y - b + r];
+      const out = (this._grupos || []).map((g) => caja(g.x, g.y, g.r + 3)), p = this._puntos || [];
+      for (let j = 0; j < p.length; j += 3) out.push(caja(p[j + 1], p[j + 2], this._r * 1.3 + 1));
+      return out;
     },
     // Devuelve {tipo:"grupo", g} o {tipo:"punto", u} bajo el punto de pantalla (o null)
     hit(cp, tol) {
