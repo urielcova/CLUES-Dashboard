@@ -1189,28 +1189,60 @@ function dibujarEscala(ctx, u, e) {
   ctx.fillText(`${e.fmtKm(e.total)} km`, x0 + e.ancho - e.der, y0 - 0.4 * u);
 }
 
+/* Extensión sin los islotes lejanos (menos del 2 % de la parte principal): achicarían el mapa de ubicación */
+function bboxPrincipal(features) {
+  const cajas = features.map((f) => {
+    const ps = f.geometry.coordinates.map((p) => { const b = bboxDe([{ geometry: { coordinates: [p] } }]); return { b, a: (b[2] - b[0]) * (b[3] - b[1]) }; });
+    const mayor = Math.max(...ps.map((p) => p.a));
+    return ps.filter((p) => p.a >= mayor * 0.02).map((p) => p.b);
+  }).flat();
+  return cajas.length ? cajas.reduce((m, b) => [Math.min(m[0], b[0]), Math.min(m[1], b[1]), Math.max(m[2], b[2]), Math.max(m[3], b[3])]) : MEXICO_BBOX;
+}
+/* Mapa de ubicación: con entidades, su lugar en el país; con municipios, su lugar dentro de la entidad (en el país no se distinguirían) */
 function dibujarInset(ctx, R, u, g, o, prep) {
+  const porMun = prep.setMun.size > 0;
+  const pr = proyector(porMun ? bboxPrincipal([...prep.entEstudio, ...prep.munsEstudio]) : MEXICO_BBOX, { x: R.x + u, y: R.y + u, w: R.w - 2 * u, h: R.h - 2 * u });
   ctx.save();
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(R.x, R.y, R.w, R.h);
   ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
-  const pr = proyector(MEXICO_BBOX, { x: R.x + u, y: R.y + u, w: R.w - 2 * u, h: R.h - 2 * u });
+  ctx.lineJoin = "round";
   if (o.elementos.paises !== false && g.paises) dibujarPaises(ctx, R, u, g, pr, false);
   trazarFeatures(ctx, g.entFC.features, pr);
-  ctx.fillStyle = GRIS_FUERA; ctx.fill();
-  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 0.08 * u; ctx.stroke();
-  if (!prep.nacional) {
-    trazarFeatures(ctx, prep.setMun.size ? prep.munsEstudio : prep.entEstudio, pr);
-    ctx.fillStyle = o.colorInset; ctx.fill();
+  ctx.fillStyle = porMun ? "#eceef0" : GRIS_FUERA; ctx.fill();
+  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = (porMun ? 0.14 : 0.08) * u; ctx.stroke();
+  if (porMun) {
+    const ents = new Set(prep.entEstudio.map((f) => fold(f.properties.ent)));
+    const muns = g.munFC.features.filter((f) => ents.has(fold(f.properties.ent)));
+    trazarFeatures(ctx, muns, pr);
+    ctx.fillStyle = GRIS_FUERA; ctx.fill();
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = (muns.length > 250 ? 0.04 : 0.07) * u; ctx.stroke();
+    trazarFeatures(ctx, prep.entEstudio, pr);
+    ctx.strokeStyle = "#8b929c"; ctx.lineWidth = 0.12 * u; ctx.stroke();
   }
-  // Sin recuadro negro: si el área se ve diminuta en el mapa de México, se señala con un círculo del mismo color
-  if (!prep.nacional) {
-    const [a, b, c, d] = prep.bbox;
-    const [x0, y0] = pr(a, d), [x1, y1] = pr(c, b);
-    const lado = Math.max(x1 - x0, y1 - y0);
-    if (lado < 2.2 * u) {
-      ctx.beginPath(); ctx.arc((x0 + x1) / 2, (y0 + y1) / 2, Math.max(lado / 2 + 0.6 * u, 1.1 * u), 0, Math.PI * 2);
-      ctx.strokeStyle = o.colorInset; ctx.lineWidth = 0.22 * u; ctx.stroke();
+  trazarFeatures(ctx, porMun ? prep.munsEstudio : prep.entEstudio, pr);
+  ctx.fillStyle = o.colorInset; ctx.fill();
+  // Sin recuadro negro: lo que se vería diminuto se señala con un círculo del mismo color
+  const caja = (fs) => { const [a, b, c, d] = bboxPrincipal(fs), [x0, y0] = pr(a, d), [x1, y1] = pr(c, b); return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, lado: Math.max(x1 - x0, y1 - y0) }; };
+  const marcar = ({ x, y, lado }) => {
+    ctx.beginPath(); ctx.arc(x, y, Math.max(lado / 2 + 0.6 * u, 1.1 * u), 0, Math.PI * 2);
+    ctx.strokeStyle = o.colorInset; ctx.lineWidth = 0.22 * u; ctx.stroke();
+  };
+  const area = caja(porMun ? prep.munsEstudio : prep.entEstudio);
+  if (area.lado < 2.2 * u) marcar(area);
+  else if (porMun && prep.munsEstudio.length <= 12) for (const f of prep.munsEstudio) { const k = caja([f]); if (k.lado < u) marcar(k); }
+  // Nombre de la entidad, en la esquina que no tape su territorio
+  if (porMun && prep.entEstudio.length === 1) {
+    const t = nomEnt(prep.entEstudio[0].properties.ent), px = 1.35 * u;
+    ctx.font = fuente(px, 600);
+    const w = ctx.measureText(t).width, h = px * ESC_T, mg = 0.8 * u, vert = [];
+    for (const f of prep.entEstudio) for (const p of f.geometry.coordinates) for (const v of p[0]) vert.push(pr(v[0], v[1]));
+    for (const [der, abajo] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const x = der ? R.x + R.w - mg - w : R.x + mg, y = abajo ? R.y + R.h - mg - h : R.y + mg, m = 0.4 * u;
+      if (w > R.w - 2 * mg || vert.some(([a, b]) => a > x - m && a < x + w + m && b > y - m && b < y + h + m)) continue;
+      ctx.textAlign = "left"; ctx.textBaseline = "top";
+      textoHalo(ctx, t, x, y, px, "#4b5563");
+      break;
     }
   }
   ctx.strokeStyle = "#9ca3af"; ctx.lineWidth = 0.1 * u; ctx.strokeRect(R.x, R.y, R.w, R.h);

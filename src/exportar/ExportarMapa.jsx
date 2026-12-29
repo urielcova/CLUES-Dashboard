@@ -898,7 +898,7 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
               {[["norte", "Norte"], ["escala", "Escala"], ["marco", "Marco del mapa"], ["notas", "Notas y fuente"], ["inset", "Mapa de ubicación"]].map(([k, t]) => <Interruptor key={k} checked={o.elementos[k]} onChange={(v) => cambiaEn("elementos", k, v)}>{t}</Interruptor>)}
               {o.elementos.inset && (
                 <div className="space-y-3 border-l-2 border-neutral-200 pl-3">
-                  {prep?.nacional && <Nota>El mapa de ubicación aparece al filtrar entidades o municipios.</Nota>}
+                  {prep?.nacional && <Nota>Aparece al filtrar: con entidades, muestra el país; con municipios, su entidad.</Nota>}
                   <Deslizador label="Tamaño" value={o.tamInset} min={0.35} max={1} step={0.05} onChange={(v) => cambia("tamInset", v)} fmt={(v) => `${Math.round(v * 100)}%`} />
                   <Colores label="Color del área" value={o.colorInset} onChange={(c) => cambia("colorInset", c)} colores={[C.guinda, C.dorado, "#235B4E", "#0868ac"]} />
                 </div>
