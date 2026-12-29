@@ -15,6 +15,7 @@ Tablero interactivo del Catálogo de Clave Única de Establecimientos de Salud (
 - **Siempre empieza de fábrica**: los filtros y ajustes no se recuerdan entre visitas (solo se conserva un catálogo cargado por la persona). Las pestañas y secciones muestran con un número cuántos filtros o ajustes están activos (`src/exportar/cambios.js`).
 - **Jurisdicciones**: cada una lleva un color que no se repite dentro de la entidad, las vecinas contrastan entre sí (también con daltonismo) y un número la relaciona con la leyenda (`colorearZonas` en `src/exportar/paletas.js`). A nivel nacional son más de 200, así que los colores sí se repiten, pero no entre vecinas.
 - **Entidades que colindan**: al elegir varias, siempre se dibuja la línea que las separa, con el color del contorno del área.
+- **Mapa de ubicación**: al filtrar entidades muestra su lugar en el país; al filtrar municipios, su lugar dentro de la entidad, con el nombre de esta.
 - **Espacios de la lámina**: todas las separaciones entre título, mapa, leyenda, notas y logo salen de la tabla `ESPACIO` de `src/exportar/componer.js`; no se escriben distancias sueltas.
 - A nivel país, el mapa interactivo usa un mapa base propio con los nombres en español (INEGI; países vecinos de OpenStreetMap, solo de referencia). Al acercarse aparecen las calles de OpenStreetMap.
 
