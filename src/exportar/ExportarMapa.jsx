@@ -2,7 +2,7 @@
    y lo descarga como PNG (alta resolución) o SVG (vector editable). */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, ChevronDown, Copy, Download, ImageDown, Images, Layers, Loader2, MapPinned, Maximize, Minus, Palette, Plus, Search, Trash2, Upload, X, ZoomIn } from "lucide-react";
+import { ArrowUp, ChevronDown, Copy, Download, ImageDown, Images, Layers, Loader2, MapPinned, Maximize, Minus, Palette, Plus, RotateCcw, Search, Trash2, Upload, X, ZoomIn } from "lucide-react";
 import { C } from "../instituciones";
 import { ENT_CENTROS, ENT_NOMBRES, capaReferencia, cargarDetalles, claveDeUnidad, entidadesGeo, marcoAgeb, marcoEntidad, marcoLocalidades, marcoMunDetalle, marcoRurales, municipiosGeo, paisesGeo, poblacion, rncCasetas, rncEntidad, rncNacional } from "../datos";
 import { GRUPOS_RECURSO, RECURSOS, recursoDe, recursoPorId } from "../recursos";
@@ -14,7 +14,8 @@ import { METODOS } from "./clasificar";
 import { GRUPOS_PALETA, PALETAS_CATEGORICAS, PALETAS_SECUENCIALES, rampa } from "./paletas";
 import { VistaGrande } from "./VistaGrande";
 import { SvgCtx } from "./svgCtx";
-import { BotonPaleta, Colores, Deslizador, Etq, Interruptor, Nota, Opciones, OpcionesLista, Seccion, inputCls } from "./controles";
+import { contarAjustes } from "./cambios";
+import { BotonPaleta, Colores, Deslizador, Etq, Insignia, Interruptor, Nota, Opciones, OpcionesLista, Seccion, inputCls } from "./controles";
 
 const DEF = {
   formato: "16x9",
@@ -64,7 +65,6 @@ const DEF = {
   textosLeyenda: {},
   colorFondo: "#ffffff",
 };
-const ANIDADOS = ["puntos", "etiquetas", "elementos", "ref", "contornoJur", "cobertura", "calor", "logo", "det", "contorno"];
 
 /* Carga una fuente de Google Fonts (una sola vez) y espera a que esté lista para el canvas */
 const fuentesPedidas = new Set();
@@ -81,18 +81,6 @@ function cargarFuente(f) {
   // la hoja de estilos tarda un momento en registrar las @font-face
   return new Promise((ok) => setTimeout(ok, 150)).then(esperar).then(() => new Promise((ok) => setTimeout(ok, 300))).then(esperar).catch(() => {});
 }
-const CLAVE_LS = "clues-exportar-v8";
-const leerLS = () => {
-  try {
-    const v = JSON.parse(localStorage.getItem(CLAVE_LS) || "{}");
-    if (v.contar === undefined && v.tasaHosp) v.contar = "hospitales"; // preferencia guardada con el nombre anterior
-    delete v.tasaHosp;
-    const r = { ...DEF, ...v, titulo: null, subtitulo: null, notas: "", textosLeyenda: {} };
-    for (const k of ANIDADOS) r[k] = { ...DEF[k], ...v[k] };
-    return r;
-  } catch { return DEF; }
-};
-const CLAVE_LOGO = "clues-exportar-logo";
 const imagenDe = (src) => new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok({ src, img: im, w: im.naturalWidth || 400, h: im.naturalHeight || 200 }); im.onerror = ko; im.src = src; });
 
 const PESTANAS = [["contenido", "Contenido", MapPinned], ["capas", "Capas", Layers], ["diseno", "Diseño", Palette], ["descargar", "Descargar", Download]];
@@ -100,7 +88,9 @@ const COLOR_MUN = { ninguno: "Sin color", conteo: "Número total", tasa: "Según
 const lista = (...x) => x.filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase());
 
 /* Mapas listos: punto de partida de lo general a lo específico. Solo cambian qué se muestra, nunca el diseño */
+const NINGUNO = ["ninguno", "Ninguno", "Mapa en blanco, para armarlo a tu gusto", { vacio: true }];
 const MAPAS = [
+  NINGUNO,
   ["conteo", "Cuántas hay", "Unidades en cada municipio", { municipios: "concentracion", medida: "conteo", contar: "unidades" }],
   ["tasa", "Cuántas hay según su población", "Por habitantes o derechohabientes", { municipios: "concentracion", medida: "tasa", contar: "unidades" }],
   ["camas", "Cuántas camas hay", "Camas de hospital por cada mil personas", { municipios: "concentracion", medida: "tasa", contar: "camas", recursos: true }],
@@ -111,18 +101,20 @@ const MAPAS = [
   ["vias", "Por dónde se llega", "Unidades, carreteras y casetas", { municipios: "ninguno", puntos: true, carreteras: "todas", casetas: true }],
   ["jurisdiccion", "Cómo se organizan", "Jurisdicciones sanitarias", { municipios: "jurisdiccion" }],
 ];
-const aplicaMapa = (m) => (p) => ({
+const aplicaVacio = (p) => ({ ...p, municipios: "ninguno", puntos: DEF.puntos, cobertura: DEF.cobertura, calor: DEF.calor, etiquetas: DEF.etiquetas, ref: DEF.ref, contornoJur: DEF.contornoJur, det: DEF.det });
+const aplicaMapa = (m) => (p) => (m.vacio ? { ...aplicaVacio(p), medida: DEF.medida, contar: DEF.contar } : {
   ...p, municipios: m.municipios, medida: m.medida || p.medida, contar: m.contar || p.contar,
   puntos: { ...p.puntos, ver: !!m.puntos, ...(m.puntos ? { color: "nivel", tam: null, segun: m.segun || "igual" } : {}) },
   cobertura: { ...p.cobertura, ver: !!m.cobertura, ...(m.cobertura ? { km: 10, de: "todas" } : {}) },
   calor: { ...p.calor, ver: false },
   ref: { ...p.ref, carreteras: m.carreteras || "no", casetas: !!m.casetas, caminos: false },
 });
+const iguales = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const firmaMapa = (o) => JSON.stringify([o.municipios, o.municipios === "concentracion" && [o.medida === "derecho" ? "tasa" : o.medida, o.contar], o.puntos.ver && [o.puntos.color, o.puntos.segun], o.cobertura.ver && [o.cobertura.km, o.cobertura.de], o.calor.ver, o.ref.carreteras, o.ref.casetas, o.ref.caminos]);
 
-export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, recursos, filtrosTexto, activa }) {
-  const [o, setO] = useState(leerLS);
-  useEffect(() => { try { const { titulo, subtitulo, notas, ...resto } = o; localStorage.setItem(CLAVE_LS, JSON.stringify(resto)); } catch { /* sin almacenamiento */ } }, [o]);
+export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, recursos, filtrosTexto, activa, onAjustes }) {
+  // Siempre empieza con los valores de fábrica: nada se recuerda entre visitas
+  const [o, setO] = useState(DEF);
   const cambia = (k, v) => setO((p) => ({ ...p, [k]: v }));
   const cambiaEn = (grupo, k, v) => setO((p) => ({ ...p, [grupo]: { ...p[grupo], [k]: v } }));
 
@@ -215,16 +207,15 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
   }, [activa, pideRnc, usaDetalle, entsAgeb, rncEnt]); // eslint-disable-line react-hooks/exhaustive-deps
   const rnc = useMemo(() => (pideRnc ? { nac: rncNac, ent: usaDetalle ? new Map([...rncEnt].filter(([e]) => entsAgeb.includes(e))) : null } : null), [pideRnc, rncNac, rncEnt, usaDetalle, entsAgeb]);
 
-  // Logo propio (se recuerda en este navegador)
+  // Logo propio
   const [logo, setLogo] = useState(null);
-  useEffect(() => { try { const src = localStorage.getItem(CLAVE_LOGO); if (src) imagenDe(src).then(setLogo).catch(() => {}); } catch { /* sin almacenamiento */ } }, []);
   const subirLogo = (file) => {
     if (!file) return;
     const lector = new FileReader();
-    lector.onload = () => imagenDe(lector.result).then((l) => { setLogo(l); try { localStorage.setItem(CLAVE_LOGO, l.src); } catch { /* muy grande para guardarse */ } }).catch(() => aviso("No se pudo leer la imagen"));
+    lector.onload = () => imagenDe(lector.result).then(setLogo).catch(() => aviso("No se pudo leer la imagen"));
     lector.readAsDataURL(file);
   };
-  const quitarLogo = () => { setLogo(null); try { localStorage.removeItem(CLAVE_LOGO); } catch { /* */ } };
+  const quitarLogo = () => setLogo(null);
   const [jurPorMun, setJurPorMun] = useState(null);
   const [cargandoJur, setCargandoJur] = useState(false);
   useEffect(() => {
@@ -485,7 +476,6 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
   // --- Organización del panel: cuatro pestañas; en cada una, una sola sección abierta a la vez ---
   const [pestana, setPestana] = useState("contenido");
   const [abierta, setAbierta] = useState({ contenido: "listos", capas: "", diseno: "textos", descargar: "archivo" });
-  const abre = (id) => ({ abierta: abierta[pestana] === id, onToggle: () => setAbierta((a) => ({ ...a, [pestana]: a[pestana] === id ? "" : id })) });
   const moverPestana = (e) => {
     const i = PESTANAS.findIndex(([k]) => k === pestana), j = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: PESTANAS.length - 1 }[e.key];
     if (j === undefined) return;
@@ -508,12 +498,20 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
     calles: usaDetalle && (o.det.manzanas !== "no" || o.det.calles !== "no" || o.det.nombresCalles),
     agua: o.ref.agua || (usaDetalle && o.det.agua),
   };
-  const nCapas = [en.nombres, en.vias, en.marco, en.calles, en.agua].filter(Boolean).length;
+  // Ajustes hechos en cada sección, y volver a los valores de fábrica (se puede deshacer)
+  const num = useMemo(() => contarAjustes(o, DEF, { usaDetalle, elegidos: selClues.length, vista, logo, escala }), [o, usaDetalle, selClues, vista, logo, escala]);
+  useEffect(() => onAjustes?.(num.total), [num.total]); // eslint-disable-line react-hooks/exhaustive-deps
+  const modificado = !!vista || !!logo || selClues.length > 0 || escala !== 2 || !iguales(o, DEF);
+  const abre = (id) => ({ n: num[id], abierta: abierta[pestana] === id, onToggle: () => setAbierta((a) => ({ ...a, [pestana]: a[pestana] === id ? "" : id })) });
+  const [previo, setPrevio] = useState(null);
+  useEffect(() => { if (modificado) setPrevio(null); }, [modificado]);
+  const poner = (x) => { setO(x.o); setVista(x.vista); setLogo(x.logo); setSelClues(x.selClues); setEscala(x.escala); };
+  const aFabrica = () => { setPrevio({ o, vista, logo, selClues, escala }); poner({ o: DEF, vista: null, logo: null, selClues: [], escala: 2 }); };
   const cargando = (t) => cargandoMarco > 0 && <p className="flex items-center gap-1.5 text-xs text-neutral-600"><Loader2 className="animate-spin" style={{ width: 13, height: 13 }} /> {t}</p>;
   const pideEntidad = (que) => <Nota>Para {que}, elige en los filtros de 1 a 3 entidades, o municipios.</Nota>;
 
   const listo = g && prep;
-  const mapaListo = useMemo(() => { const f = firmaMapa(o); return MAPAS.find((m) => firmaMapa(aplicaMapa(m[3])(o)) === f); }, [o]);
+  const mapaListo = useMemo(() => { if (o.municipios === "ninguno" && iguales(aplicaVacio(o), o)) return NINGUNO; const f = firmaMapa(o); return MAPAS.find((m) => !m[3].vacio && firmaMapa(aplicaMapa(m[3])(o)) === f); }, [o]);
   const [grupoPal, setGrupoPal] = useState(() => (o.paleta === "personal" ? "Personalizada" : PALETAS_SECUENCIALES.find((p) => p.id === o.paleta)?.grupo || "General"));
 
   // En pantallas de una columna la vista previa queda fija arriba: los encabezados se detienen debajo de ella
@@ -537,11 +535,19 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
             {PESTANAS.map(([k, t, Ic]) => (
               <button key={k} type="button" role="tab" data-k={k} id={`tab-${k}`} aria-controls="panel-mapear" tabIndex={pestana === k ? 0 : -1} aria-selected={pestana === k} onClick={() => setPestana(k)}
                 className={`-mb-px flex min-w-0 flex-col items-center gap-1 border-b-[3px] px-0.5 pb-2 pt-2.5 text-xs font-bold transition-colors ${pestana === k ? "border-guinda text-guinda" : "border-transparent text-neutral-600 hover:text-guinda"}`}>
-                <span className="relative"><Ic style={{ width: 18, height: 18 }} />{k === "capas" && nCapas > 0 && <span aria-label={`${nCapas} con capas activas`} className="absolute -right-3 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-guinda px-1 text-[10px] leading-none text-white">{nCapas}</span>}</span>
+                <span className="relative"><Ic style={{ width: 18, height: 18 }} /><Insignia n={num[`#${k}`]} className="absolute -right-3.5 -top-1.5" /></span>
                 {t}
               </button>
             ))}
           </div>
+          {(modificado || previo) && (
+            <div className="flex items-center justify-between gap-3 border-b border-neutral-200 bg-guinda/[0.04] px-4 py-1.5 text-xs">
+              <span role="status" className="min-w-0 text-neutral-700">{previo ? "Mapa predeterminado" : num.total ? <><b className="tabular-nums text-neutral-900">{num.total}</b> {num.total === 1 ? "ajuste activo" : "ajustes activos"}</> : mapaListo === NINGUNO ? "Mapa en blanco" : "Mapa modificado"}</span>
+              {previo
+                ? <button type="button" onClick={() => poner(previo)} className="shrink-0 rounded py-1 font-semibold text-guinda hover:underline">Deshacer</button>
+                : <button type="button" onClick={aFabrica} className="flex shrink-0 items-center gap-1.5 rounded py-1 font-semibold text-guinda hover:underline"><RotateCcw style={{ width: 13, height: 13 }} /> Volver al predeterminado</button>}
+            </div>
+          )}
           <div id="panel-mapear" role="tabpanel" aria-labelledby={`tab-${pestana}`} className="divide-y divide-neutral-200">
 
         {pestana === "contenido" && (
@@ -954,7 +960,6 @@ export function ExportarMapa({ data, filtrados, selEnt, selMun, selInst, corte, 
             </div>
           )}
             </Seccion>
-            <div className="px-4 py-3"><button type="button" onClick={() => { setO({ ...DEF }); setVista(null); }} className="text-[13px] font-semibold text-guinda hover:underline">Restablecer todas las opciones</button></div>
           </>
         )}
           </div>

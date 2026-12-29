@@ -6,7 +6,7 @@ export function colocador(map, puntos) {
   const { x: W, y: H } = map.getSize();
   const cajas = puntos?.obstaculos?.() || [];
   const cont = map.getContainer(), o = cont.getBoundingClientRect();
-  const controles = [...cont.querySelectorAll(".leaflet-control"), ...[...(cont.parentElement?.parentElement || cont).querySelectorAll("button")].filter((b) => !cont.contains(b))];
+  const controles = [...cont.querySelectorAll(".leaflet-control"), ...[...(cont.parentElement?.parentElement || cont).querySelectorAll("button,[data-tapa]")].filter((b) => !cont.contains(b))];
   for (const e of controles) {
     const r = e.getBoundingClientRect();
     if (r.width && r.right > o.left && r.left < o.right && r.bottom > o.top && r.top < o.bottom) cajas.push([r.left - o.left - 3, r.top - o.top - 3, r.right - o.left + 3, r.bottom - o.top + 3]);

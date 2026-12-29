@@ -36,10 +36,11 @@ export const CUSTOM_CSS = `
 .clues-ctrl .clues-ctrl-gmaps{color:#BC955C!important}
 .clues-root .leaflet-control-layers{border-radius:10px;font-size:13px}
 .clues-root .leaflet-control-layers-toggle{width:36px!important;height:36px!important;background-size:20px 20px!important;background-position:center!important;background-repeat:no-repeat!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239F2241' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='m12 2 10 5-10 5L2 7z'/%3E%3Cpath d='m2 12 10 5 10-5M2 17l10 5 10-5'/%3E%3C/svg%3E")!important}
+.clues-root .leaflet-control-layers[data-n]:not(.leaflet-control-layers-expanded)::after{content:attr(data-n);position:absolute;top:-6px;right:-6px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#9F2241;color:#fff;font:700 10px/16px Montserrat,sans-serif;text-align:center}
 .clues-root .leaflet-control-layers-expanded{padding:8px 12px 8px 8px}
 .clues-root .leaflet-control-scale-line{border-color:#6B1C35;color:#6B1C35;background:rgba(255,255,255,.8);font-size:10.5px}
 .clues-lbl{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-family:Montserrat,system-ui,sans-serif;pointer-events:none;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff}
-.clues-lbl-pais{font-size:12px;font-weight:600;color:#857b6b}
+.clues-lbl-pais{font-size:10px;font-weight:500;letter-spacing:.14em;color:#857b6b;text-shadow:none}
 .clues-capa-nota{display:block;margin:1px 0 3px 21px;font-size:11px;color:#525252}
 .clues-capa-nota i{display:inline-block;width:12px;height:3px;border-radius:2px;margin:0 3px 3px 4px;vertical-align:middle}
 .clues-lbl-ent{font-size:12px;font-weight:700;color:#5d5048}
